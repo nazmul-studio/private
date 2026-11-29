@@ -2,7 +2,7 @@
  * PRIVATE VOLT — NEXTDNS CONTROL CENTER CONTRACTS
  * 
  * Strict Frontend-Only Architectural Data Contracts.
- * Zero mock data. Real initial empty states.
+ * Zero mock data. Truthful initial empty states.
  * Ready for future secure server-side NextDNS API integration.
  */
 
@@ -24,19 +24,8 @@
  */
 
 /**
- * @typedef {Object} NextDnsSecuritySettingItem
- * @property {string} id
- * @property {string} name
- * @property {string} category
- * @property {string} description
- * @property {boolean|null} enabled
- * @property {boolean} backendRequired
- * @property {string} statusLabel
- */
-
-/**
  * Factory for creating clean, independent initial account states.
- * No mock data, no fake IPs, no fake profile IDs.
+ * Both accounts start strictly as 'not_connected' with null profiles.
  * 
  * @param {AccountSlot} slot 
  * @param {string} name 
@@ -73,8 +62,8 @@ export const DNS_MODULES = [
 ];
 
 /**
- * Comprehensive NextDNS Security Settings catalog based on official specification.
- * Each control begins as 'Not loaded / Backend required' with toggle disabled.
+ * Comprehensive NextDNS Security Settings catalog defined in Section 9 of specification.
+ * Each control begins strictly as 'Not loaded / Backend required' with control disabled.
  */
 export const SECURITY_CONTROLS_CATALOG = [
   { id: 'threat_intel', name: 'Threat Intelligence Feeds', category: 'Protection', description: 'Block malware, ransomware, command & control servers, and phishing domains using real-time threat intelligence feeds.' },
@@ -88,36 +77,36 @@ export const SECURITY_CONTROLS_CATALOG = [
   { id: 'nrd_protection', name: 'Newly Registered Domains (NRD)', category: 'Reputation', description: 'Block domains registered in the last 30 days, which are disproportionately used for malicious campaigns.' },
   { id: 'ddns_protection', name: 'Dynamic DNS Hostname Protection', category: 'Network', description: 'Block known Dynamic DNS provider hostnames frequently exploited for temporary payload hosting.' },
   { id: 'parked_domains', name: 'Parked Domains Protection', category: 'Hygiene', description: 'Block monetized parked domains, ad-stuffed redirect portals, and domain squatter landing pages.' },
-  { id: 'dnssec', name: 'DNSSEC Validation', category: 'Integrity', description: 'Enforce cryptographic DNS Security Extensions validation to prevent DNS cache poisoning and spoofing.' },
+  { id: 'tld_blocking', name: 'Top-Level Domain (TLD) Blocking', category: 'Reputation', description: 'Block resolution of entire top-level domain zones based on organizational policy.' },
   { id: 'high_risk_tlds', name: 'High-Risk TLD Protection', category: 'Reputation', description: 'Block high-risk top-level domains known for lax registration standards and predominant abuse rates.' },
-  { id: 'csam_protection', name: 'CSAM Blocking', category: 'Safety', description: 'Block domains hosting Child Sexual Abuse Material using verified law enforcement and NGO hash lists.' }
+  { id: 'csam_protection', name: 'CSAM Protection', category: 'Safety', description: 'Block domains hosting Child Sexual Abuse Material using verified law enforcement and NGO hash lists.' }
 ];
 
 /**
  * Curated Privacy & Blocklist providers catalog (architectural references).
  */
 export const PRIVACY_LISTS_CATALOG = [
-  { id: 'nextdns_recommended', name: 'NextDNS Recommended', entries: '60,000+', description: 'Curated balance of ad and tracker blocking with minimal website breakage.' },
-  { id: 'oisd', name: 'OISD (Full)', entries: '250,000+', description: 'Comprehensive domain blocklist focused on zero-breakage and high efficacy.' },
-  { id: 'hagezi_multi_pro', name: 'HaGeZi - Multi PRO', entries: '180,000+', description: 'Aggressive tracking and ad protection blocklist curated for modern web environments.' },
-  { id: 'adguard_dns', name: 'AdGuard DNS Filter', entries: '120,000+', description: 'Official AdGuard DNS filter targeting cross-platform ad networks and telemetry.' },
-  { id: 'steven_black', name: 'Steven Black Unified', entries: '95,000+', description: 'Unified hosts file combining adware, malware, and rogue tracking nodes.' },
-  { id: 'easylist', name: 'EasyList', entries: '75,000+', description: 'The primary filter list for adblocking, converted for DNS-level protection.' },
-  { id: 'easyprivacy', name: 'EasyPrivacy', entries: '45,000+', description: 'Specialized privacy rule list that stops tracking beacons, scripts, and pixels.' }
+  { id: 'nextdns_recommended', name: 'NextDNS Recommended', description: 'Curated balance of ad and tracker blocking with minimal website breakage.' },
+  { id: 'oisd', name: 'OISD (Full)', description: 'Comprehensive domain blocklist focused on zero-breakage and high efficacy.' },
+  { id: 'hagezi_multi_pro', name: 'HaGeZi - Multi PRO', description: 'Aggressive tracking and ad protection blocklist curated for modern web environments.' },
+  { id: 'adguard_dns', name: 'AdGuard DNS Filter', description: 'Official AdGuard DNS filter targeting cross-platform ad networks and telemetry.' },
+  { id: 'steven_black', name: 'Steven Black Unified', description: 'Unified hosts file combining adware, malware, and rogue tracking nodes.' },
+  { id: 'easylist', name: 'EasyList', description: 'The primary filter list for adblocking, converted for DNS-level protection.' },
+  { id: 'easyprivacy', name: 'EasyPrivacy', description: 'Specialized privacy rule list that stops tracking beacons, scripts, and pixels.' }
 ];
 
 /**
  * Parental Control Categories Catalog
  */
 export const PARENTAL_CATEGORIES_CATALOG = [
-  { id: 'adult', name: 'Adult Content & Pornography', icon: 'explicit', description: 'Explicit adult domains, erotic media, and age-restricted portals.' },
-  { id: 'gambling', name: 'Gambling & Betting', icon: 'dice', description: 'Online casinos, sports betting, lottery, and wager platforms.' },
-  { id: 'dating', name: 'Dating & Hookup Services', icon: 'heart', description: 'Dating apps, personals services, and matchmaking websites.' },
-  { id: 'social_networks', name: 'Social Networks', icon: 'share', description: 'General social media networks, feeds, and microblogging platforms.' },
-  { id: 'gaming', name: 'Gaming Platforms', icon: 'gamepad', description: 'Online gaming portals, game downloads, and distribution networks.' },
-  { id: 'piracy', name: 'Piracy & Torrents', icon: 'download', description: 'Torrent trackers, illegal streaming sites, and warez distribution.' },
-  { id: 'drugs', name: 'Drugs & Substances', icon: 'pill', description: 'Illicit drug marketplaces, drug paraphernalia, and related content.' },
-  { id: 'weapons', name: 'Weapons & Violence', icon: 'shield', description: 'Firearms sales, explosive fabrication guides, and graphic violence.' }
+  { id: 'adult', name: 'Adult Content & Pornography', description: 'Explicit adult domains, erotic media, and age-restricted portals.' },
+  { id: 'gambling', name: 'Gambling & Betting', description: 'Online casinos, sports betting, lottery, and wager platforms.' },
+  { id: 'dating', name: 'Dating & Hookup Services', description: 'Dating apps, personals services, and matchmaking websites.' },
+  { id: 'social_networks', name: 'Social Networks', description: 'General social media networks, feeds, and microblogging platforms.' },
+  { id: 'gaming', name: 'Gaming Platforms', description: 'Online gaming portals, game downloads, and distribution networks.' },
+  { id: 'piracy', name: 'Piracy & Torrents', description: 'Torrent trackers, illegal streaming sites, and warez distribution.' },
+  { id: 'drugs', name: 'Drugs & Substances', description: 'Illicit drug marketplaces, drug paraphernalia, and related content.' },
+  { id: 'weapons', name: 'Weapons & Violence', description: 'Firearms sales, explosive fabrication guides, and graphic violence.' }
 ];
 
 /**
