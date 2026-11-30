@@ -1,1656 +1,457 @@
 /**
- * PRIVATE VOLT — CARD VAULT CONTROLLER (ENTERPRISE PRODUCTION REDESIGN)
- * 
- * Strict Frontend-Only Implementation conforming to 21-section specification.
- * - Ash & Graphite foundation (#171B25, #1C2230, #242B39, #2B3343, #343E50) with refined accents.
- * - Complete 47 Card Types Catalog across 6 categories (A through F).
- * - Multi-Step Add Card Wizard (Type -> Adaptive Form -> Organization -> Appearance & Live Preview).
- * - Realistic Digital Card Rendering with EMV chip, contactless waves, themes & masked numbers.
- * - Zero Mock Data: Truthful empty states, calculations based solely on user-added cards in session.
- * - Biometric interfaces: Lock Screen, Biometric Setup, Reveal Confirmation, 48h Recovery Screen.
- * - Security Center, Audit Log, Categories Manager, and Settings.
+ * PRIVATE VOLT — CARD VAULT CONTROLLER (live backend, end-to-end encrypted)
+ *
+ * - Cards are encrypted in this browser (AES-256-GCM, envelope keys, see cardcrypto.js) BEFORE they are sent.
+ * - Nothing sensitive is kept in sessionStorage/localStorage. The key lives only in memory and is dropped on lock/reload.
+ * - Unlock, reveal, edit and delete are authorized by the server (secret code or passkey, short-lived single-use grants).
+ * - CVV/CVC is never requested, encrypted or stored.
+ * - Every dynamic value is HTML-escaped; no inline styles or handlers (the site CSP forbids them).
  */
+import { CARD_CATEGORIES, CARD_TYPES, CARD_NETWORKS, CARD_THEMES } from './contracts.js';
+import { randomSalt, deriveKek, makeVerifier, checkVerifier, encryptCard, decryptPreview, decryptSecret, ITER } from './cardcrypto.js';
 
-import {
-  CARD_CATEGORIES,
-  CARD_TYPES,
-  CARD_NETWORKS,
-  CARD_THEMES,
-  createInitialCardVaultState,
-  maskCardNumber
-} from './contracts.js';
-
-// SVG Icons System
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const svg = (p, c = 'w-4 h-4') => `<svg class="${c}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">${p}</svg>`;
 const ICONS = {
-  card: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`,
-  chip: `<svg class="w-8 h-6" viewBox="0 0 32 24" fill="none"><rect width="32" height="24" rx="4" fill="#D4AF37"/><rect x="2" y="2" width="28" height="20" rx="3" stroke="#B8860B" stroke-width="1.5"/><line x1="2" y1="8" x2="11" y2="8" stroke="#B8860B" stroke-width="1.5"/><line x1="2" y1="16" x2="11" y2="16" stroke="#B8860B" stroke-width="1.5"/><line x1="21" y1="8" x2="30" y2="8" stroke="#B8860B" stroke-width="1.5"/><line x1="21" y1="16" x2="30" y2="16" stroke="#B8860B" stroke-width="1.5"/><rect x="11" y="5" width="10" height="14" rx="2" stroke="#B8860B" stroke-width="1.5"/></svg>`,
-  contactless: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 16.5a5 5 0 0 1 0-7"/><path d="M12 19a8.5 8.5 0 0 0 0-12"/><path d="M15.5 21.5a12 12 0 0 0 0-17"/></svg>`,
-  shield: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
-  lock: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
-  unlock: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`,
-  faceId: `<svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 0 1 2-2h2m10 0h2a2 2 0 0 1 2 2v2m0 10v2a2 2 0 0 1-2 2h-2m-10 0H5a2 2 0 0 1-2-2v-2M9 9h.01M15 9h.01M10 13a2 2 0 0 0 4 0m-2 0v2"/></svg>`,
-  fingerprint: `<svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 004 11m0 0c0 1.83.33 3.58.932 5.195m2.096 4.397A19.92 19.92 0 0012 21c2.146 0 4.187-.336 6.096-.957"/></svg>`,
-  plus: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>`,
-  star: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"/></svg>`,
-  starFilled: `<svg class="w-4 h-4 fill-amber-400 text-amber-400" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`,
-  search: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>`,
-  grid: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>`,
-  list: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`,
-  eye: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>`,
-  copy: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
-  trash: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
-  edit: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
-  close: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
-  settings: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
-  activity: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`,
-  tag: `<svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a2 2 0 0 1 1.414.586l7 7a2 2 0 0 1 0 2.828l-7 7a2 2 0 0 1-2.828 0l-7-7A2 2 0 0 1 3 12V7a4 4 0 0 1 4-4z"/></svg>`
+  card: svg('<rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/>'),
+  chip: `<svg class="w-8 h-6" viewBox="0 0 32 24" fill="none"><rect width="32" height="24" rx="4" fill="#D4AF37"/><rect x="2" y="2" width="28" height="20" rx="3" stroke="#B8860B" stroke-width="1.5"/><rect x="11" y="5" width="10" height="14" rx="2" stroke="#B8860B" stroke-width="1.5"/></svg>`,
+  contactless: svg('<path d="M8.5 16.5a5 5 0 0 1 0-7"/><path d="M12 19a8.5 8.5 0 0 0 0-12"/><path d="M15.5 21.5a12 12 0 0 0 0-17"/>', 'w-5 h-5'),
+  shield: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'),
+  lock: svg('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'),
+  unlock: svg('<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>'),
+  fingerprint: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 004 11m0 0c0 1.83.33 3.58.932 5.195m2.096 4.397A19.92 19.92 0 0012 21c2.146 0 4.187-.336 6.096-.957"/>', 'w-8 h-8'),
+  plus: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>'),
+  star: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>'),
+  starFilled: '<svg class="w-4 h-4 fill-amber-400 text-amber-400" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>',
+  search: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>'),
+  grid: svg('<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>'),
+  list: svg('<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>'),
+  eye: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>'),
+  trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'),
+  edit: svg('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'),
+  close: svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'),
+  settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/>'),
+  activity: svg('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>'),
+  tag: svg('<path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5a2 2 0 0 1 1.414.586l7 7a2 2 0 0 1 0 2.828l-7 7a2 2 0 0 1-2.828 0l-7-7A2 2 0 0 1 3 12V7a4 4 0 0 1 4-4z"/>'),
+  archive: svg('<rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8m-9 4h4"/>'),
 };
+const IN = 'w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]';
+const BTN = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3985FF] hover:bg-[#3985FF]/90 text-white shadow-sm transition-all';
+const BTN2 = 'px-3 py-1.5 rounded-lg text-xs font-medium border border-[#343E50] bg-[#242B39] text-[#A5AFBF] hover:text-[#F1F3F7] transition-all';
+const PANEL = 'p-4 rounded-xl bg-[#242B39] border border-[#343E50]';
+const TABS = [['dashboard', 'Dashboard', 'card'], ['all', 'All Cards', 'grid'], ['banking', 'Banking Cards', 'card'], ['digital', 'Digital Cards', 'card'], ['gift', 'Gift & Store', 'card'], ['membership', 'Membership', 'card'], ['travel', 'Travel', 'card'], ['custom', 'Custom', 'card'], ['favorites', 'Favorites', 'star'], ['archived', 'Archived', 'archive'], ['categories', 'Categories', 'tag'], ['security', 'Security Center', 'shield'], ['activity', 'Activity Log', 'activity'], ['settings', 'Settings', 'settings']];
+const LIST_TABS = new Set(['all', 'banking', 'digital', 'gift', 'membership', 'travel', 'custom', 'favorites', 'archived']);
+const EVENTS = { card_vault_setup: 'Card Vault encryption set up', vault_unlocked: 'Vault unlocked', vault_locked: 'Vault locked', stepup_ok: 'Verification passed', stepup_failed: 'Verification failed', stepup_denied: 'Verification blocked (cooldown/lock)', vault_cooldown: 'Cooldown after 5 failed attempts', vault_locked_out: 'Locked after 10 failed attempts', card_created: 'Card added', card_updated: 'Card updated', card_deleted: 'Card deleted', card_favorite: 'Favorite changed', card_archived: 'Card archived', card_restored: 'Card restored', card_reveal_ok: 'Card details revealed', card_reveal_denied: 'Reveal denied', card_update_denied: 'Update denied', card_delete_denied: 'Delete denied', recovery_started: 'Recovery started (48 h wait)', recovery_cancelled: 'Recovery cancelled', recovery_completed: 'Recovery completed', login_ok: 'Sign-in', login_failed: 'Sign-in failed', hold_started: 'Maintenance hold started', emergency_lockdown: 'Emergency lockdown', recovery_failed: 'Account recovery failed', passkey_added: 'Passkey added', passkey_removed: 'Passkey removed', session_revoked: 'Session revoked', sessions_revoked_others: 'Other sessions revoked', settings_secret_failed: 'Wrong secret code in settings', login_email_changed: 'Login email changed' };
+const luhn = (d) => { let s = 0, alt = false; for (let i = d.length - 1; i >= 0; i--) { let n = +d[i]; if (alt) { n *= 2; if (n > 9) n -= 9; } s += n; alt = !alt; } return s % 10 === 0; };
+const fmtT = (t) => new Date(t).toLocaleString();
+const last4Of = (v) => { const d = String(v).replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : String(v).replace(/\W/g, '').slice(-4); };
+const blankForm = () => ({ nickname: '', cardholderName: '', bankName: '', network: 'visa', cardNumber: '', expiryMonth: '', expiryYear: '', category: 'Personal', tags: '', isFavorite: false, theme: 'obsidian', notes: '' });
 
 export class CardVaultController {
-  constructor(hostElement) {
-    this.host = hostElement;
-    this.state = createInitialCardVaultState();
-
-    // Restore cards saved in session storage if any
-    try {
-      const stored = sessionStorage.getItem('pv_card_vault_cards');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) this.state.cards = parsed;
-      }
-    } catch (e) {
-      // Ignore session storage errors
-    }
-
-    // Wizard State
-    this.wizard = {
-      isOpen: false,
-      step: 1, // 1: Type, 2: Info, 3: Organization, 4: Appearance
-      selectedTypeId: 'debit',
-      formData: {
-        nickname: '',
-        cardholderName: '',
-        bankName: '',
-        network: 'visa',
-        cardNumber: '',
-        expiryMonth: '12',
-        expiryYear: '2028',
-        issuingCountry: 'United States',
-        currency: 'USD',
-        category: 'Personal',
-        tags: 'Daily, Primary',
-        isFavorite: false,
-        theme: 'obsidian',
-        notes: '',
-        // For membership / gift
-        memberNumber: '',
-        organization: '',
-        barcodeType: 'Code128',
-        customFields: []
-      }
-    };
-
-    // Modals
-    this.activeModal = null; // 'details' | 'reveal' | 'biometric_setup' | 'recovery' | 'notice'
-    this.modalPayload = null;
+  constructor(host) {
+    this.host = host; this.kek = null; this.csrf = ''; this.busy = false; this.modal = null; this.verify = null; this.idleT = 0; this.tick = 0; this.toastT = 0;
+    this.s = { view: 'loading', status: null, cards: [], loaded: false, tab: 'dashboard', q: '', sort: 'recent', mode: 'grid', activeId: null, revealed: null, audit: null, notice: null };
+    this.wiz = { open: false, step: 1, typeId: 'debit', editId: null, f: blankForm() };
+    try { sessionStorage.removeItem('pv_card_vault_cards'); } catch { /* legacy plaintext copy from older builds is always purged */ }
+    host.addEventListener('click', (e) => { const t = e.target.closest('[data-act]'); if (t) { this.touch(); this.act(t.dataset.act, t.dataset, e); } });
+    host.addEventListener('input', (e) => { if (e.target.id === 'q-cards') { this.s.q = e.target.value; const slot = host.querySelector('#vault-view-slot'); if (slot) { slot.innerHTML = this.body(); this.paint(); } } });
+    host.addEventListener('change', (e) => { if (e.target.id === 'sort-cards') { this.s.sort = e.target.value; this.render(); } });
+    host.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const id = e.target.id; if (id === 'vm-secret') this.act('vm-secret'); else if (id === 'lk-pass' || id === 'lk-secret') this.act('unlock-secret'); });
   }
 
-  saveSessionCards() {
-    try {
-      sessionStorage.setItem('pv_card_vault_cards', JSON.stringify(this.state.cards));
-    } catch (e) {}
+  // ---------- plumbing ----------
+  async api(path, method = 'GET', body) {
+    const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': this.csrf }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && d.error === 'unauthorized') { location.reload(); return { ok: false, status: 401, d }; }
+    if (r.status === 403 && d.error === 'vault_locked' && this.s.view === 'ready') { this.kek = null; this.s.cards = []; this.s.loaded = false; this.refreshStatus(); }
+    return { ok: r.ok, status: r.status, d };
   }
-
-  // --- STATS CALCULATION (Zero Mock Data) ---
-  getStats() {
-    const cards = this.state.cards;
-    const total = cards.length;
-    const debit = cards.filter(c => c.typeId === 'debit' || c.typeId === 'virtual_debit' || c.typeId === 'business_debit').length;
-    const credit = cards.filter(c => c.typeId === 'credit' || c.typeId === 'virtual_credit' || c.typeId === 'business_credit' || c.typeId === 'charge').length;
-    const virtual = cards.filter(c => c.typeId.includes('virtual') || c.typeId === 'single_use' || c.typeId === 'disposable_virtual').length;
-    const membership = cards.filter(c => c.categoryId === 'membership' || c.categoryId === 'loyalty').length;
-    const favorites = cards.filter(c => c.isFavorite).length;
-
-    return {
-      total,
-      debit,
-      credit,
-      virtual,
-      membership,
-      favorites,
-      categoriesCount: new Set(cards.map(c => c.category)).size
-    };
-  }
-
-  // --- RENDER MAIN INTERFACE ---
-  render() {
-    this.host.innerHTML = `
-      <div class="w-full space-y-4">
-        <!-- TOP APP BAR / VAULT HEADER -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#1C2230] p-3.5 sm:p-4 rounded-xl border border-[#343E50]">
-          <div class="flex items-center gap-3">
-            <div class="w-9 h-9 rounded-lg bg-[#242B39] border border-[#343E50] flex items-center justify-center text-[#3985FF]">
-              ${ICONS.card}
-            </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h1 class="text-sm font-semibold text-[#F1F3F7] tracking-wide">Card Vault</h1>
-                <span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#3985FF]/15 text-[#3985FF] border border-[#3985FF]/30">Frontend-Only</span>
-                ${this.state.isVaultLocked 
-                  ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#ED727C]/15 text-[#ED727C] border border-[#ED727C]/30 flex items-center gap-1">${ICONS.lock} Locked</span>`
-                  : `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#20C982]/15 text-[#20C982] border border-[#20C982]/30 flex items-center gap-1">${ICONS.unlock} Unlocked</span>`
-                }
-              </div>
-              <p class="text-[11px] text-[#A5AFBF]">Encrypted multi-category digital card storage & biometric access</p>
-            </div>
-          </div>
-
-          <!-- PRIMARY ACTIONS -->
-          <div class="flex items-center gap-2 flex-wrap">
-            <button id="btn-lock-toggle" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#343E50] bg-[#242B39] text-[#A5AFBF] hover:text-[#F1F3F7] transition-all flex items-center gap-1.5">
-              ${this.state.isVaultLocked ? ICONS.unlock : ICONS.lock}
-              <span>${this.state.isVaultLocked ? 'Simulate Unlock' : 'Lock Vault'}</span>
-            </button>
-
-            <button id="btn-add-card-main" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#3985FF] hover:bg-[#3985FF]/90 text-white shadow-sm flex items-center gap-1.5 transition-all">
-              ${ICONS.plus}
-              <span>Add New Card</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- VAULT SUB-NAVIGATION TABS (Horizontal scroll on mobile, responsive) -->
-        <div class="flex items-center gap-1.5 border-b border-[#343E50] pb-2 overflow-x-auto no-scrollbar text-xs">
-          ${[
-            { id: 'dashboard', label: 'Dashboard', icon: ICONS.card },
-            { id: 'all', label: 'All Cards', icon: ICONS.grid },
-            { id: 'banking', label: 'Banking Cards', icon: ICONS.card },
-            { id: 'digital', label: 'Digital Cards', icon: ICONS.card },
-            { id: 'gift', label: 'Gift & Store', icon: ICONS.card },
-            { id: 'membership', label: 'Membership', icon: ICONS.card },
-            { id: 'travel', label: 'Travel', icon: ICONS.card },
-            { id: 'custom', label: 'Custom', icon: ICONS.card },
-            { id: 'favorites', label: 'Favorites', icon: ICONS.star },
-            { id: 'categories', label: 'Categories', icon: ICONS.tag },
-            { id: 'security', label: 'Security Center', icon: ICONS.shield },
-            { id: 'activity', label: 'Activity Log', icon: ICONS.activity },
-            { id: 'settings', label: 'Settings', icon: ICONS.settings }
-          ].map(tab => {
-            const isActive = this.state.activeSubTab === tab.id;
-            return `
-              <button data-vault-tab="${tab.id}" class="px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                isActive 
-                  ? 'bg-[#242B39] text-[#3985FF] border border-[#343E50]' 
-                  : 'text-[#A5AFBF] hover:text-[#F1F3F7] hover:bg-[#1C2230]'
-              }">
-                <span class="opacity-80">${tab.icon}</span>
-                <span>${tab.label}</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-
-        <!-- ACTIVE SUB-VIEW CONTAINER -->
-        <div id="vault-view-slot" class="space-y-4">
-          ${this.renderActiveSubView()}
-        </div>
-      </div>
-
-      <!-- MODALS CONTAINER -->
-      <div id="vault-modals-slot">
-        ${this.renderModals()}
-      </div>
-    `;
-
-    this.bindEvents();
-  }
-
-  // --- SUB-VIEW ROUTER ---
-  renderActiveSubView() {
-    if (this.state.isVaultLocked) {
-      return this.renderLockScreen();
-    }
-
-    switch (this.state.activeSubTab) {
-      case 'dashboard':
-        return this.renderDashboard();
-      case 'all':
-      case 'banking':
-      case 'digital':
-      case 'gift':
-      case 'membership':
-      case 'travel':
-      case 'custom':
-      case 'favorites':
-        return this.renderCardManagementView();
-      case 'categories':
-        return this.renderCategoriesView();
-      case 'security':
-        return this.renderSecurityCenterView();
-      case 'activity':
-        return this.renderActivityLogView();
-      case 'settings':
-        return this.renderSettingsView();
-      default:
-        return this.renderDashboard();
-    }
-  }
-
-  // --- SECTION 4: CARD VAULT MAIN DASHBOARD ---
-  renderDashboard() {
-    const stats = this.getStats();
-    const cards = this.state.cards;
-
-    return `
-      <div class="space-y-4">
-        <!-- METRIC CARDS ROW -->
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-          <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-            <div class="text-[11px] font-medium text-[#A5AFBF]">Total Cards</div>
-            <div class="text-xl font-bold text-[#F1F3F7] mt-1 font-mono">${stats.total}</div>
-            <div class="text-[10px] text-[#A5AFBF] mt-0.5">Stored in Vault</div>
-          </div>
-          <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-            <div class="text-[11px] font-medium text-[#A5AFBF]">Debit Cards</div>
-            <div class="text-xl font-bold text-[#3985FF] mt-1 font-mono">${stats.debit}</div>
-            <div class="text-[10px] text-[#A5AFBF] mt-0.5">Active physical & virtual</div>
-          </div>
-          <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-            <div class="text-[11px] font-medium text-[#A5AFBF]">Credit Cards</div>
-            <div class="text-xl font-bold text-[#795CFF] mt-1 font-mono">${stats.credit}</div>
-            <div class="text-[10px] text-[#A5AFBF] mt-0.5">Revolving accounts</div>
-          </div>
-          <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-            <div class="text-[11px] font-medium text-[#A5AFBF]">Virtual Cards</div>
-            <div class="text-xl font-bold text-[#16B8D4] mt-1 font-mono">${stats.virtual}</div>
-            <div class="text-[10px] text-[#A5AFBF] mt-0.5">Online single/multi use</div>
-          </div>
-          <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-            <div class="text-[11px] font-medium text-[#A5AFBF]">Memberships</div>
-            <div class="text-xl font-bold text-[#20C982] mt-1 font-mono">${stats.membership}</div>
-            <div class="text-[10px] text-[#A5AFBF] mt-0.5">Loyalty & clubs</div>
-          </div>
-          <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-            <div class="text-[11px] font-medium text-[#A5AFBF]">Favorite Cards</div>
-            <div class="text-xl font-bold text-[#F2AD45] mt-1 font-mono">${stats.favorites}</div>
-            <div class="text-[10px] text-[#A5AFBF] mt-0.5">Quick access</div>
-          </div>
-        </div>
-
-        <!-- CATEGORIES & QUICK ACTIONS BANNER -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <!-- CARD TYPE QUICK SELECTOR -->
-          <div class="md:col-span-2 p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3">
-            <div class="flex items-center justify-between">
-              <div>
-                <h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Card Categories</h3>
-                <p class="text-[11px] text-[#A5AFBF]">All 47 card types organized across 6 major sectors</p>
-              </div>
-              <button id="btn-view-all-types" class="text-xs text-[#3985FF] hover:underline">Explore 47 Types &rarr;</button>
-            </div>
-
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              ${CARD_CATEGORIES.map(cat => `
-                <button data-cat-filter="${cat.id}" class="p-2.5 rounded-lg bg-[#1C2230] hover:bg-[#2B3343] border border-[#343E50] text-left transition-all">
-                  <div class="text-[10px] font-mono uppercase" style="color: ${cat.color}">Group ${cat.group}</div>
-                  <div class="text-xs font-medium text-[#F1F3F7] mt-0.5 truncate">${cat.name}</div>
-                </button>
-              `).join('')}
-            </div>
-          </div>
-
-          <!-- SECURITY OVERVIEW CARD -->
-          <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3 flex flex-col justify-between">
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Security Health</h3>
-                <span class="w-2 h-2 rounded-full bg-[#20C982]"></span>
-              </div>
-              <p class="text-[11px] text-[#A5AFBF]">CVV/CVC isolation enforced. Zero cleartext persistence.</p>
-              <div class="space-y-1.5 text-[11px]">
-                <div class="flex items-center justify-between py-1 border-b border-[#343E50]/60">
-                  <span class="text-[#A5AFBF]">Biometrics</span>
-                  <span class="text-[#F2AD45] font-mono">Not configured</span>
-                </div>
-                <div class="flex items-center justify-between py-1 border-b border-[#343E50]/60">
-                  <span class="text-[#A5AFBF]">Recovery Policy</span>
-                  <span class="text-[#F1F3F7] font-mono">48 Hours</span>
-                </div>
-                <div class="flex items-center justify-between py-1">
-                  <span class="text-[#A5AFBF]">CVV Storage</span>
-                  <span class="text-[#20C982] font-mono font-medium">Strictly Prohibited</span>
-                </div>
-              </div>
-            </div>
-
-            <button id="btn-open-security-center" class="w-full py-1.5 text-center text-xs font-medium rounded-lg bg-[#1C2230] text-[#3985FF] border border-[#343E50] hover:bg-[#2B3343] transition-all">
-              Security Center &rarr;
-            </button>
-          </div>
-        </div>
-
-        <!-- RECENT CARDS OR HONEST EMPTY STATE -->
-        <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
-              <h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Recently Added Cards</h3>
-              <p class="text-[11px] text-[#A5AFBF]">Digital card previews and active credentials</p>
-            </div>
-            ${cards.length > 0 ? `<button data-vault-tab="all" class="text-xs text-[#3985FF] hover:underline">View All (${cards.length}) &rarr;</button>` : ''}
-          </div>
-
-          ${cards.length === 0 ? this.renderEmptyVaultState() : `
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              ${cards.slice(0, 6).map(card => this.renderDigitalCardTile(card)).join('')}
-            </div>
-          `}
-        </div>
-      </div>
-    `;
-  }
-
-  // --- TRUTHFUL EMPTY STATE ---
-  renderEmptyVaultState() {
-    return `
-      <div class="p-8 text-center rounded-xl bg-[#1C2230]/70 border border-[#343E50]/70 space-y-3">
-        <div class="w-12 h-12 mx-auto rounded-xl bg-[#242B39] border border-[#343E50] flex items-center justify-center text-[#3985FF]">
-          ${ICONS.card}
-        </div>
-        <div class="space-y-1">
-          <div class="text-sm font-semibold text-[#F1F3F7]">No cards added yet</div>
-          <p class="text-xs text-[#A5AFBF] max-w-sm mx-auto">
-            Your Card Vault is completely empty. Add your debit, credit, virtual, gift, or membership cards using the multi-step card creation wizard.
-          </p>
-        </div>
-        <div class="pt-2">
-          <button id="btn-add-card-empty" class="px-4 py-2 rounded-lg text-xs font-semibold bg-[#3985FF] hover:bg-[#3985FF]/90 text-white shadow-sm inline-flex items-center gap-1.5 transition-all">
-            ${ICONS.plus}
-            <span>Add First Card</span>
-          </button>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- SECTION 7: PREMIUM DIGITAL CARD COMPONENT ---
-  renderDigitalCardTile(card) {
-    const theme = CARD_THEMES.find(t => t.id === card.theme) || CARD_THEMES[0];
-    const network = CARD_NETWORKS.find(n => n.id === card.network) || CARD_NETWORKS[0];
-    const masked = maskCardNumber(card.cardNumber || card.memberNumber);
-
-    return `
-      <div data-card-id="${card.id}" class="group relative rounded-xl p-4 bg-gradient-to-br ${theme.bgClass} border border-[#343E50] hover:border-[#3985FF]/60 transition-all cursor-pointer shadow-md overflow-hidden flex flex-col justify-between min-h-[190px]">
-        
-        <!-- CARD HEADER -->
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <span class="text-xs font-bold tracking-wider text-white uppercase truncate max-w-[140px]">${card.bankName || card.organization || 'PRIVATE VOLT'}</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-black/40 text-white/90 border border-white/20">
-              ${network.badge}
-            </span>
-            <button data-fav-card="${card.id}" class="text-white/60 hover:text-amber-400 transition-all p-1">
-              ${card.isFavorite ? ICONS.starFilled : ICONS.star}
-            </button>
-          </div>
-        </div>
-
-        <!-- EMV CHIP & CONTACTLESS WAVE -->
-        <div class="flex items-center gap-2 my-2">
-          ${ICONS.chip}
-          <span class="text-white/60">${ICONS.contactless}</span>
-        </div>
-
-        <!-- CARD NUMBER (MASKED) -->
-        <div class="text-base sm:text-lg font-mono font-semibold tracking-widest text-white/95 drop-shadow">
-          ${masked}
-        </div>
-
-        <!-- CARD FOOTER (CARDHOLDER & EXPIRY) -->
-        <div class="flex items-end justify-between pt-1 border-t border-white/10 text-[10px] text-white/80">
-          <div>
-            <div class="text-[8px] uppercase tracking-wider text-white/60">Cardholder</div>
-            <div class="font-medium tracking-wide uppercase truncate max-w-[130px]">${card.cardholderName || card.memberName || 'VALUED MEMBER'}</div>
-          </div>
-          <div class="text-right">
-            <div class="text-[8px] uppercase tracking-wider text-white/60">Expires</div>
-            <div class="font-mono font-medium">${card.expiryMonth || '12'}/${(card.expiryYear || '28').slice(-2)}</div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- SECTION 10: CARD MANAGEMENT VIEW (All, Banking, Gift, Filter, Search) ---
-  renderCardManagementView() {
-    let list = [...this.state.cards];
-    const tab = this.state.activeSubTab;
-
-    // Filter by Tab
-    if (tab === 'banking') {
-      list = list.filter(c => c.categoryId === 'banking');
-    } else if (tab === 'digital') {
-      list = list.filter(c => c.categoryId === 'digital');
-    } else if (tab === 'gift') {
-      list = list.filter(c => c.categoryId === 'gift');
-    } else if (tab === 'membership') {
-      list = list.filter(c => c.categoryId === 'membership');
-    } else if (tab === 'travel') {
-      list = list.filter(c => c.categoryId === 'travel');
-    } else if (tab === 'custom') {
-      list = list.filter(c => c.categoryId === 'custom');
-    } else if (tab === 'favorites') {
-      list = list.filter(c => c.isFavorite);
-    }
-
-    // Search query filter
-    if (this.state.searchQuery.trim()) {
-      const q = this.state.searchQuery.toLowerCase();
-      list = list.filter(c => 
-        (c.nickname && c.nickname.toLowerCase().includes(q)) ||
-        (c.cardholderName && c.cardholderName.toLowerCase().includes(q)) ||
-        (c.bankName && c.bankName.toLowerCase().includes(q)) ||
-        (c.cardNumber && c.cardNumber.includes(q))
-      );
-    }
-
-    // Sort order
-    if (this.state.sortOrder === 'name') {
-      list.sort((a, b) => (a.nickname || a.bankName || '').localeCompare(b.nickname || b.bankName || ''));
-    } else if (this.state.sortOrder === 'bank') {
-      list.sort((a, b) => (a.bankName || '').localeCompare(b.bankName || ''));
-    }
-
-    return `
-      <div class="space-y-3">
-        <!-- FILTER & CONTROLS TOOLBAR -->
-        <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50] flex flex-col sm:flex-row items-center justify-between gap-2.5">
-          <!-- SEARCH INPUT -->
-          <div class="relative w-full sm:w-72">
-            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#A5AFBF]">${ICONS.search}</span>
-            <input 
-              type="text" 
-              id="input-card-search" 
-              value="${this.state.searchQuery}" 
-              placeholder="Search by name, bank, or last 4 digits…" 
-              class="w-full bg-[#1C2230] text-xs text-[#F1F3F7] placeholder-[#A5AFBF]/60 pl-8 pr-3 py-1.5 rounded-lg border border-[#343E50] focus:outline-none focus:border-[#3985FF]"
-            >
-          </div>
-
-          <!-- CONTROLS: SORT & VIEW MODE -->
-          <div class="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-            <select id="select-card-sort" class="bg-[#1C2230] text-xs text-[#F1F3F7] px-2.5 py-1.5 rounded-lg border border-[#343E50] focus:outline-none focus:border-[#3985FF]">
-              <option value="recent" ${this.state.sortOrder === 'recent' ? 'selected' : ''}>Recently Added</option>
-              <option value="name" ${this.state.sortOrder === 'name' ? 'selected' : ''}>Cardholder Name (A-Z)</option>
-              <option value="bank" ${this.state.sortOrder === 'bank' ? 'selected' : ''}>Bank / Issuer Name</option>
-            </select>
-
-            <div class="flex items-center rounded-lg bg-[#1C2230] border border-[#343E50] p-0.5">
-              <button id="btn-view-grid" class="p-1 rounded ${this.state.viewMode === 'grid' ? 'bg-[#242B39] text-[#3985FF]' : 'text-[#A5AFBF] hover:text-[#F1F3F7]'}">${ICONS.grid}</button>
-              <button id="btn-view-list" class="p-1 rounded ${this.state.viewMode === 'list' ? 'bg-[#242B39] text-[#3985FF]' : 'text-[#A5AFBF] hover:text-[#F1F3F7]'}">${ICONS.list}</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- CARDS DISPLAY (GRID OR LIST) -->
-        ${list.length === 0 ? `
-          <div class="p-8 text-center rounded-xl bg-[#242B39] border border-[#343E50] space-y-2">
-            <div class="text-xs font-semibold text-[#F1F3F7]">No cards match your filter</div>
-            <p class="text-[11px] text-[#A5AFBF]">No cards found under this category or search query.</p>
-          </div>
-        ` : this.state.viewMode === 'grid' ? `
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            ${list.map(c => this.renderDigitalCardTile(c)).join('')}
-          </div>
-        ` : `
-          <!-- LIST VIEW TABLE -->
-          <div class="rounded-xl bg-[#242B39] border border-[#343E50] overflow-hidden">
-            <div class="overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-[#1C2230] text-[#A5AFBF] text-[11px] border-b border-[#343E50]">
-                  <tr>
-                    <th class="p-3">Card / Nickname</th>
-                    <th class="p-3">Type</th>
-                    <th class="p-3">Issuer / Bank</th>
-                    <th class="p-3">Card Number</th>
-                    <th class="p-3">Expires</th>
-                    <th class="p-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-[#343E50]">
-                  ${list.map(c => `
-                    <tr class="hover:bg-[#1C2230]/50 transition-all cursor-pointer" data-card-id="${c.id}">
-                      <td class="p-3 font-medium text-[#F1F3F7] flex items-center gap-2">
-                        <span class="w-2 h-2 rounded-full" style="background-color: ${CARD_CATEGORIES.find(cat => cat.id === c.categoryId)?.color || '#3985FF'}"></span>
-                        <span>${c.nickname || c.bankName || 'Untitled Card'}</span>
-                      </td>
-                      <td class="p-3 text-[#A5AFBF]">${c.typeName || 'Debit'}</td>
-                      <td class="p-3 text-[#A5AFBF]">${c.bankName || c.organization || '—'}</td>
-                      <td class="p-3 font-mono text-[#F1F3F7]">${maskCardNumber(c.cardNumber || c.memberNumber)}</td>
-                      <td class="p-3 font-mono text-[#A5AFBF]">${c.expiryMonth || '12'}/${(c.expiryYear || '28').slice(-2)}</td>
-                      <td class="p-3 text-right">
-                        <button class="px-2 py-1 rounded bg-[#1C2230] text-[#3985FF] hover:bg-[#2B3343] text-[11px]">View &rarr;</button>
-                      </td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        `}
-      </div>
-    `;
-  }
-
-  // --- SECTION 11: CARD ORGANIZATION & CATEGORIES ---
-  renderCategoriesView() {
-    return `
-      <div class="space-y-4">
-        <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-2">
-          <h2 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Card Vault Organization</h2>
-          <p class="text-xs text-[#A5AFBF]">Manage custom collections, tags, and classification groups.</p>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <!-- STANDARD CATEGORIES -->
-          <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3">
-            <h3 class="text-xs font-semibold text-[#F1F3F7]">Standard Categories</h3>
-            <div class="space-y-2">
-              ${CARD_CATEGORIES.map(cat => {
-                const count = this.state.cards.filter(c => c.categoryId === cat.id).length;
-                return `
-                  <div class="p-2.5 rounded-lg bg-[#1C2230] border border-[#343E50] flex items-center justify-between text-xs">
-                    <div class="flex items-center gap-2">
-                      <span class="w-3 h-3 rounded-full" style="background-color: ${cat.color}"></span>
-                      <span class="font-medium text-[#F1F3F7]">${cat.name}</span>
-                    </div>
-                    <span class="font-mono text-[#A5AFBF] text-[11px]">${count} cards</span>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          </div>
-
-          <!-- CUSTOM GROUPS & TAGS -->
-          <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-xs font-semibold text-[#F1F3F7]">Custom Tags & Labels</h3>
-              <button id="btn-add-tag" class="text-xs text-[#3985FF] hover:underline">+ Add Tag</button>
-            </div>
-            <div class="flex flex-wrap gap-1.5 pt-1">
-              ${['Personal', 'Business', 'Daily Spend', 'Subscriptions', 'Emergency', 'Travel Forex', 'Online Shopping', 'Gym', 'Frequent Flyer'].map(tag => `
-                <span class="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#1C2230] text-[#A5AFBF] border border-[#343E50] hover:text-[#F1F3F7] cursor-pointer">
-                  #${tag}
-                </span>
-              `).join('')}
-            </div>
-            <p class="text-[11px] text-[#A5AFBF] pt-2 border-t border-[#343E50]">
-              Tagging and collections help organize multi-bank portfolios without disclosing CVV credentials.
-            </p>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- SECTION 12: CARD VAULT SECURITY CENTER ---
-  renderSecurityCenterView() {
-    const sec = this.state.securityOverview;
-
-    return `
-      <div class="space-y-4">
-        <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-1">
-          <h2 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Card Vault Security Center</h2>
-          <p class="text-xs text-[#A5AFBF]">Cryptographic sandbox status, biometric authentication, and recovery policies.</p>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <div class="p-3.5 rounded-xl bg-[#242B39] border border-[#343E50] space-y-1">
-            <div class="text-[11px] text-[#A5AFBF]">Vault Lock Status</div>
-            <div class="text-sm font-semibold text-[#20C982] flex items-center gap-1.5 mt-0.5">
-              ${ICONS.unlock} Unlocked (Frontend Session)
-            </div>
-            <p class="text-[10px] text-[#A5AFBF]">Auto-lock timeout active after inactivity</p>
-          </div>
-
-          <div class="p-3.5 rounded-xl bg-[#242B39] border border-[#343E50] space-y-1">
-            <div class="text-[11px] text-[#A5AFBF]">Biometric Security</div>
-            <div class="text-sm font-semibold text-[#F2AD45] flex items-center gap-1.5 mt-0.5">
-              ${ICONS.fingerprint} Not configured
-            </div>
-            <p class="text-[10px] text-[#A5AFBF]">Face ID & Touch ID ready for backend binding</p>
-          </div>
-
-          <div class="p-3.5 rounded-xl bg-[#242B39] border border-[#343E50] space-y-1">
-            <div class="text-[11px] text-[#A5AFBF]">Recovery Period</div>
-            <div class="text-sm font-semibold text-[#3985FF] flex items-center gap-1.5 mt-0.5">
-              ${ICONS.shield} 48-Hour Safety Hold
-            </div>
-            <p class="text-[10px] text-[#A5AFBF]">Enforces waiting period on password reset</p>
-          </div>
-        </div>
-
-        <!-- RECOVERY & BIOMETRIC ACTIONS -->
-        <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3">
-          <h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Biometric & Recovery Actions</h3>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <button id="btn-open-bio-setup" class="p-3 rounded-lg bg-[#1C2230] border border-[#343E50] hover:bg-[#2B3343] text-left transition-all space-y-1">
-              <div class="text-xs font-medium text-[#F1F3F7] flex items-center gap-1.5">
-                ${ICONS.faceId}
-                <span>Biometric Setup</span>
-              </div>
-              <p class="text-[10px] text-[#A5AFBF]">Configure WebAuthn / Passkey biometric unlock</p>
-            </button>
-
-            <button id="btn-open-recovery" class="p-3 rounded-lg bg-[#1C2230] border border-[#343E50] hover:bg-[#2B3343] text-left transition-all space-y-1">
-              <div class="text-xs font-medium text-[#F1F3F7] flex items-center gap-1.5">
-                ${ICONS.lock}
-                <span>48h Recovery Policy</span>
-              </div>
-              <p class="text-[10px] text-[#A5AFBF]">Inspect identity verification & countdown interface</p>
-            </button>
-
-            <button id="btn-lock-now" class="p-3 rounded-lg bg-[#1C2230] border border-[#343E50] hover:bg-[#2B3343] text-left transition-all space-y-1">
-              <div class="text-xs font-medium text-[#ED727C] flex items-center gap-1.5">
-                ${ICONS.lock}
-                <span>Lock Vault Immediately</span>
-              </div>
-              <p class="text-[10px] text-[#A5AFBF]">Simulate full vault lock & authentication challenge</p>
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- SECTION 13: ACTIVITY & AUDIT LOG ---
-  renderActivityLogView() {
-    return `
-      <div class="space-y-4">
-        <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-1">
-          <h2 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Card Vault Activity & Audit Log</h2>
-          <p class="text-xs text-[#A5AFBF]">Append-only tamper-evident event log for access, reveals, and edits.</p>
-        </div>
-
-        <!-- HONEST EMPTY AUDIT STATE -->
-        <div class="p-8 text-center rounded-xl bg-[#242B39] border border-[#343E50] space-y-2">
-          <div class="w-10 h-10 mx-auto rounded-full bg-[#1C2230] flex items-center justify-center text-[#A5AFBF]">
-            ${ICONS.activity}
-          </div>
-          <div class="text-xs font-medium text-white">No audit events recorded</div>
-          <p class="text-[11px] text-[#A5AFBF] max-w-sm mx-auto">
-            Awaiting backend integration · Real audit logs (card additions, reveals, biometric authorizations) will stream securely from the Cloudflare Worker backend.
-          </p>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- SECTION 14: SETTINGS VIEW ---
-  renderSettingsView() {
-    return `
-      <div class="space-y-4 max-w-3xl">
-        <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-1">
-          <h2 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Card Vault Settings</h2>
-          <p class="text-xs text-[#A5AFBF]">Display preferences, security thresholds, and export/import interfaces.</p>
-        </div>
-
-        <div class="space-y-3">
-          <!-- GENERAL PREFERENCES -->
-          <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3">
-            <h3 class="text-xs font-semibold text-[#F1F3F7]">General Preferences</h3>
-            <div class="space-y-2 text-xs">
-              <label class="flex items-center justify-between p-2 rounded-lg bg-[#1C2230] border border-[#343E50] cursor-pointer">
-                <div>
-                  <div class="font-medium text-[#F1F3F7]">Mask Card Numbers by Default</div>
-                  <div class="text-[10px] text-[#A5AFBF]">Only display the last 4 digits on all tiles and lists</div>
-                </div>
-                <input type="checkbox" checked class="w-4 h-4 rounded text-[#3985FF]">
-              </label>
-
-              <label class="flex items-center justify-between p-2 rounded-lg bg-[#1C2230] border border-[#343E50] cursor-pointer">
-                <div>
-                  <div class="font-medium text-[#F1F3F7]">Require Biometric Confirmation on Reveal</div>
-                  <div class="text-[10px] text-[#A5AFBF]">Challenge user with Face ID / Touch ID before showing details</div>
-                </div>
-                <input type="checkbox" checked class="w-4 h-4 rounded text-[#3985FF]">
-              </label>
-
-              <label class="flex items-center justify-between p-2 rounded-lg bg-[#1C2230] border border-[#343E50] cursor-pointer">
-                <div>
-                  <div class="font-medium text-[#F1F3F7]">Strict Zero-CVV Storage</div>
-                  <div class="text-[10px] text-[#A5AFBF]">Enforce PCI-compliant refusal of card security codes</div>
-                </div>
-                <input type="checkbox" checked disabled class="w-4 h-4 rounded text-[#20C982]">
-              </label>
-            </div>
-          </div>
-
-          <!-- DATA MANAGEMENT (EXPORT / BACKUP) -->
-          <div class="p-4 rounded-xl bg-[#242B39] border border-[#343E50] space-y-3">
-            <h3 class="text-xs font-semibold text-[#F1F3F7]">Data Management & Backup</h3>
-            <div class="flex items-center gap-2">
-              <button data-action="export" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#1C2230] hover:bg-[#2B3343] text-[#3985FF] border border-[#343E50] transition-all">
-                Export Encrypted Vault
-              </button>
-              <button data-action="backup" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#1C2230] hover:bg-[#2B3343] text-[#A5AFBF] border border-[#343E50] transition-all">
-                Cloud Backup Status
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- SECTION 9: CARD VAULT LOCK SCREEN ---
-  renderLockScreen() {
-    return `
-      <div class="max-w-md mx-auto p-6 sm:p-8 rounded-2xl bg-[#242B39] border border-[#343E50] text-center space-y-4 shadow-xl my-6">
-        <div class="w-16 h-16 mx-auto rounded-2xl bg-[#1C2230] border border-[#343E50] flex items-center justify-center text-[#3985FF] shadow-inner">
-          ${ICONS.lock}
-        </div>
-        <div class="space-y-1">
-          <h2 class="text-base font-bold text-[#F1F3F7]">Card Vault Locked</h2>
-          <p class="text-xs text-[#A5AFBF]">
-            Authentication required to view sensitive card credentials and encrypted storage.
-          </p>
-        </div>
-
-        <div class="py-2 flex items-center justify-center gap-4 text-[#A5AFBF]">
-          <div class="p-3 rounded-xl bg-[#1C2230] border border-[#343E50] flex flex-col items-center gap-1">
-            ${ICONS.faceId}
-            <span class="text-[10px] font-mono">Face ID</span>
-          </div>
-          <div class="p-3 rounded-xl bg-[#1C2230] border border-[#343E50] flex flex-col items-center gap-1">
-            ${ICONS.fingerprint}
-            <span class="text-[10px] font-mono">Fingerprint</span>
-          </div>
-        </div>
-
-        <div class="pt-2 space-y-2">
-          <button id="btn-unlock-vault" class="w-full py-2.5 rounded-xl text-xs font-semibold bg-[#3985FF] hover:bg-[#3985FF]/90 text-white shadow-md transition-all">
-            Unlock Card Vault
-          </button>
-          <button id="btn-open-recovery-from-lock" class="w-full py-2 rounded-xl text-xs font-medium text-[#A5AFBF] hover:text-[#F1F3F7] transition-all">
-            Alternative Recovery Options (48h)
-          </button>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- SECTION 6: ADD NEW CARD WIZARD ---
-  renderWizardModal() {
-    if (!this.wizard.isOpen) return '';
-
-    const step = this.wizard.step;
-    const currentType = CARD_TYPES.find(t => t.id === this.wizard.selectedTypeId) || CARD_TYPES[0];
-
-    return `
-      <div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-        <div class="w-full max-w-2xl bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl overflow-hidden my-auto animate-fadeIn flex flex-col max-h-[90vh]">
-          
-          <!-- WIZARD HEADER -->
-          <div class="px-5 py-4 border-b border-[#343E50] flex items-center justify-between shrink-0">
-            <div>
-              <div class="text-[11px] font-mono text-[#3985FF] uppercase tracking-wider">Step ${step} of 4</div>
-              <h2 class="text-sm font-bold text-[#F1F3F7]">
-                ${step === 1 ? 'Select Card Type' : step === 2 ? `Card Information (${currentType.name})` : step === 3 ? 'Organization & Tags' : 'Appearance & Live Preview'}
-              </h2>
-            </div>
-            <button id="btn-close-wizard" class="p-1.5 rounded-lg text-[#A5AFBF] hover:text-[#F1F3F7] hover:bg-[#242B39]">
-              ${ICONS.close}
-            </button>
-          </div>
-
-          <!-- WIZARD BODY (Scrollable) -->
-          <div class="p-5 overflow-y-auto space-y-4 flex-1">
-            ${step === 1 ? this.renderWizardStep1() : step === 2 ? this.renderWizardStep2() : step === 3 ? this.renderWizardStep3() : this.renderWizardStep4()}
-          </div>
-
-          <!-- WIZARD FOOTER -->
-          <div class="px-5 py-3 border-t border-[#343E50] bg-[#171B25] flex items-center justify-between shrink-0">
-            <button id="btn-wizard-prev" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#343E50] text-[#A5AFBF] hover:text-[#F1F3F7] ${step === 1 ? 'invisible' : ''}">
-              &larr; Back
-            </button>
-            <div class="flex items-center gap-1">
-              ${[1, 2, 3, 4].map(s => `<span class="w-2 h-2 rounded-full ${s === step ? 'bg-[#3985FF]' : 'bg-[#343E50]'}"></span>`).join('')}
-            </div>
-            <button id="btn-wizard-next" class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#3985FF] hover:bg-[#3985FF]/90 text-white shadow-sm transition-all">
-              ${step === 4 ? 'Save Card' : 'Continue &rarr;'}
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- STEP 1: SELECT CARD TYPE ---
-  renderWizardStep1() {
-    return `
-      <div class="space-y-3">
-        <!-- SEARCH CARD TYPES -->
-        <div class="relative">
-          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#A5AFBF]">${ICONS.search}</span>
-          <input 
-            type="text" 
-            id="input-wizard-type-search" 
-            placeholder="Search across all 47 card types (e.g. Credit, Virtual, Transit, Gym)…" 
-            class="w-full bg-[#242B39] text-xs text-[#F1F3F7] placeholder-[#A5AFBF]/60 pl-8 pr-3 py-2 rounded-xl border border-[#343E50] focus:outline-none focus:border-[#3985FF]"
-          >
-        </div>
-
-        <!-- 47 CARD TYPES ACCORDION / LIST -->
-        <div class="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
-          ${CARD_CATEGORIES.map(cat => {
-            const types = CARD_TYPES.filter(t => t.categoryId === cat.id);
-            return `
-              <div class="space-y-1.5">
-                <div class="text-[11px] font-mono uppercase tracking-wider font-semibold" style="color: ${cat.color}">
-                  Group ${cat.group} — ${cat.name} (${types.length})
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  ${types.map(t => {
-                    const isSelected = this.wizard.selectedTypeId === t.id;
-                    return `
-                      <button data-select-type="${t.id}" class="p-2.5 rounded-xl border text-left transition-all ${
-                        isSelected 
-                          ? 'bg-[#2B3343] border-[#3985FF] text-[#F1F3F7] ring-1 ring-[#3985FF]' 
-                          : 'bg-[#242B39] border-[#343E50] text-[#A5AFBF] hover:text-[#F1F3F7] hover:border-[#3985FF]/40'
-                      }">
-                        <div class="text-xs font-semibold text-white">${t.name}</div>
-                        <div class="text-[10px] text-[#A5AFBF] truncate mt-0.5">${t.description}</div>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  }
-
-  // --- STEP 2: ADAPTIVE CARD INFORMATION FORM ---
-  renderWizardStep2() {
-    const type = CARD_TYPES.find(t => t.id === this.wizard.selectedTypeId) || CARD_TYPES[0];
-    const isBanking = type.formType === 'banking';
-    const isMembership = type.formType === 'membership';
-    const isGift = type.formType === 'gift';
-
-    return `
-      <div class="space-y-3 text-xs">
-        <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50] flex items-center justify-between">
-          <div>
-            <span class="text-[10px] font-mono text-[#3985FF] uppercase">Selected Card Type</span>
-            <div class="text-xs font-bold text-white">${type.name}</div>
-          </div>
-          <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-[#1C2230] text-[#A5AFBF] border border-[#343E50]">
-            ${type.formType.toUpperCase()}
-          </span>
-        </div>
-
-        <!-- FORM FIELDS -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Card Nickname / Title</label>
-            <input 
-              type="text" 
-              id="wiz-nickname" 
-              value="${this.wizard.formData.nickname}" 
-              placeholder="e.g. Chase Sapphire, Daily Commute" 
-              class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]"
-            >
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">${isBanking ? 'Bank / Financial Institution' : 'Issuer / Organization'}</label>
-            <input 
-              type="text" 
-              id="wiz-bankName" 
-              value="${this.wizard.formData.bankName}" 
-              placeholder="e.g. JPMorgan Chase, Apple, Metro Transit" 
-              class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]"
-            >
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">${isBanking ? 'Cardholder Name' : 'Member / Holder Name'}</label>
-            <input 
-              type="text" 
-              id="wiz-cardholderName" 
-              value="${this.wizard.formData.cardholderName}" 
-              placeholder="Full name as printed on card" 
-              class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]"
-            >
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Card Network</label>
-            <select id="wiz-network" class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]">
-              ${CARD_NETWORKS.map(net => `
-                <option value="${net.id}" ${this.wizard.formData.network === net.id ? 'selected' : ''}>${net.name}</option>
-              `).join('')}
-            </select>
-          </div>
-
-          <div class="sm:col-span-2">
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">
-              ${isBanking ? 'Card Number (16 Digits)' : 'Card / Member / Voucher Identifier'}
-            </label>
-            <input 
-              type="text" 
-              id="wiz-cardNumber" 
-              value="${this.wizard.formData.cardNumber}" 
-              placeholder="4532 •••• •••• 9012" 
-              class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white font-mono focus:outline-none focus:border-[#3985FF]"
-            >
-          </div>
-
-          <!-- EXPIRY DATES -->
-          <div>
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Month</label>
-            <select id="wiz-expiryMonth" class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]">
-              ${['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map(m => `
-                <option value="${m}" ${this.wizard.formData.expiryMonth === m ? 'selected' : ''}>${m}</option>
-              `).join('')}
-            </select>
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Year</label>
-            <select id="wiz-expiryYear" class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]">
-              ${['2026', '2027', '2028', '2029', '2030', '2031', '2032', '2033', '2034', '2035'].map(y => `
-                <option value="${y}" ${this.wizard.formData.expiryYear === y ? 'selected' : ''}>${y}</option>
-              `).join('')}
-            </select>
-          </div>
-        </div>
-
-        <!-- STRICT ZERO-CVV SECURITY BADGE -->
-        <div class="p-3 rounded-xl bg-[#20C982]/10 border border-[#20C982]/30 flex items-center gap-2.5 text-[#20C982]">
-          ${ICONS.shield}
-          <div class="text-[11px]">
-            <span class="font-semibold">Zero-CVV Protection:</span> CVV/CVC codes are never requested or stored anywhere in Private Volt.
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- STEP 3: ORGANIZATION ---
-  renderWizardStep3() {
-    return `
-      <div class="space-y-3 text-xs">
-        <div>
-          <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Organization Category</label>
-          <select id="wiz-category" class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]">
-            <option value="Personal" ${this.wizard.formData.category === 'Personal' ? 'selected' : ''}>Personal</option>
-            <option value="Business" ${this.wizard.formData.category === 'Business' ? 'selected' : ''}>Business</option>
-            <option value="Emergency" ${this.wizard.formData.category === 'Emergency' ? 'selected' : ''}>Emergency</option>
-            <option value="Travel" ${this.wizard.formData.category === 'Travel' ? 'selected' : ''}>Travel</option>
-            <option value="Subscriptions" ${this.wizard.formData.category === 'Subscriptions' ? 'selected' : ''}>Subscriptions</option>
-          </select>
-        </div>
-
-        <div>
-          <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Tags (Comma separated)</label>
-          <input 
-            type="text" 
-            id="wiz-tags" 
-            value="${this.wizard.formData.tags}" 
-            placeholder="e.g. Primary, Online, Rewards" 
-            class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]"
-          >
-        </div>
-
-        <div class="pt-2">
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" id="wiz-isFavorite" ${this.wizard.formData.isFavorite ? 'checked' : ''} class="w-4 h-4 rounded text-[#3985FF]">
-            <span class="text-xs text-white">Add this card to Favorites for quick access</span>
-          </label>
-        </div>
-
-        <div>
-          <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Encrypted Notes (Optional)</label>
-          <textarea 
-            id="wiz-notes" 
-            rows="3" 
-            placeholder="Special instructions, contact numbers, or usage limits…" 
-            class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF]"
-          >${this.wizard.formData.notes || ''}</textarea>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- STEP 4: APPEARANCE & LIVE DIGITAL CARD PREVIEW ---
-  renderWizardStep4() {
-    const previewCard = {
-      id: 'preview',
-      bankName: this.wizard.formData.bankName || 'PRIVATE VOLT',
-      cardholderName: this.wizard.formData.cardholderName || 'VALUED MEMBER',
-      cardNumber: this.wizard.formData.cardNumber || '4532 •••• •••• 9012',
-      expiryMonth: this.wizard.formData.expiryMonth,
-      expiryYear: this.wizard.formData.expiryYear,
-      network: this.wizard.formData.network,
-      theme: this.wizard.formData.theme,
-      isFavorite: this.wizard.formData.isFavorite
-    };
-
-    return `
-      <div class="space-y-4">
-        <!-- LIVE DIGITAL CARD PREVIEW -->
-        <div class="max-w-sm mx-auto">
-          <div class="text-[11px] font-mono text-[#A5AFBF] mb-1 text-center">Live Digital Card Preview</div>
-          ${this.renderDigitalCardTile(previewCard)}
-        </div>
-
-        <!-- THEME SELECTOR -->
-        <div class="space-y-2">
-          <label class="block text-[11px] font-medium text-[#A5AFBF]">Select Card Theme & Finish</label>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            ${CARD_THEMES.map(theme => {
-              const isSelected = this.wizard.formData.theme === theme.id;
-              return `
-                <button data-select-theme="${theme.id}" class="p-2 rounded-lg border text-left transition-all ${
-                  isSelected 
-                    ? 'bg-[#2B3343] border-[#3985FF] text-white ring-1 ring-[#3985FF]' 
-                    : 'bg-[#242B39] border-[#343E50] text-[#A5AFBF] hover:text-white'
-                }">
-                  <div class="w-full h-4 rounded mb-1 bg-gradient-to-r ${theme.bgClass}"></div>
-                  <div class="text-[11px] font-medium truncate">${theme.name}</div>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- MODALS & DRAWERS ---
-  renderModals() {
-    return `
-      ${this.renderWizardModal()}
-      ${this.activeModal === 'details' ? this.renderDetailsModal() : ''}
-      ${this.activeModal === 'reveal' ? this.renderRevealConfirmationModal() : ''}
-      ${this.activeModal === 'biometric_setup' ? this.renderBiometricSetupModal() : ''}
-      ${this.activeModal === 'recovery' ? this.renderRecoveryModal() : ''}
-      ${this.activeModal === 'notice' ? this.renderNoticeModal() : ''}
-    `;
-  }
-
-  // --- SECTION 8: CARD DETAILS MODAL ---
-  renderDetailsModal() {
-    const card = this.state.cards.find(c => c.id === this.state.activeCardId);
-    if (!card) return '';
-
-    return `
-      <div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-        <div class="w-full max-w-lg bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl overflow-hidden my-auto animate-fadeIn flex flex-col">
-          <!-- HEADER -->
-          <div class="px-5 py-4 border-b border-[#343E50] flex items-center justify-between">
-            <div>
-              <div class="text-[10px] font-mono text-[#3985FF] uppercase">Card Details</div>
-              <h2 class="text-sm font-bold text-[#F1F3F7]">${card.nickname || card.bankName}</h2>
-            </div>
-            <button id="btn-close-details" class="p-1.5 rounded-lg text-[#A5AFBF] hover:text-[#F1F3F7]">
-              ${ICONS.close}
-            </button>
-          </div>
-
-          <!-- CARD LARGE PREVIEW -->
-          <div class="p-5 space-y-4">
-            <div class="max-w-sm mx-auto">
-              ${this.renderDigitalCardTile(card)}
-            </div>
-
-            <!-- ATTRIBUTES TABLE -->
-            <div class="rounded-xl bg-[#242B39] border border-[#343E50] divide-y divide-[#343E50] text-xs">
-              <div class="p-2.5 flex items-center justify-between">
-                <span class="text-[#A5AFBF]">Cardholder</span>
-                <span class="font-medium text-white">${card.cardholderName || 'VALUED MEMBER'}</span>
-              </div>
-              <div class="p-2.5 flex items-center justify-between">
-                <span class="text-[#A5AFBF]">Card Number</span>
-                <span class="font-mono text-white">${maskCardNumber(card.cardNumber)}</span>
-              </div>
-              <div class="p-2.5 flex items-center justify-between">
-                <span class="text-[#A5AFBF]">Expires</span>
-                <span class="font-mono text-white">${card.expiryMonth}/${card.expiryYear}</span>
-              </div>
-              <div class="p-2.5 flex items-center justify-between">
-                <span class="text-[#A5AFBF]">Category</span>
-                <span class="text-white">${card.category}</span>
-              </div>
-              <div class="p-2.5 flex items-center justify-between">
-                <span class="text-[#A5AFBF]">Tags</span>
-                <span class="text-[#3985FF]">${card.tags || '—'}</span>
-              </div>
-            </div>
-
-            <!-- ACTION BUTTONS -->
-            <div class="space-y-2">
-              <button id="btn-trigger-reveal" class="w-full py-2 rounded-xl text-xs font-semibold bg-[#3985FF] hover:bg-[#3985FF]/90 text-white flex items-center justify-center gap-1.5 transition-all">
-                ${ICONS.eye}
-                <span>Reveal Sensitive Card Details</span>
-              </button>
-
-              <div class="grid grid-cols-2 gap-2">
-                <button id="btn-delete-card-active" class="py-2 rounded-xl text-xs font-medium border border-[#ED727C]/40 text-[#ED727C] hover:bg-[#ED727C]/10 flex items-center justify-center gap-1.5 transition-all">
-                  ${ICONS.trash}
-                  <span>Delete Card</span>
-                </button>
-                <button id="btn-close-details-footer" class="py-2 rounded-xl text-xs font-medium border border-[#343E50] text-[#A5AFBF] hover:text-white">
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- REVEAL CONFIRMATION MODAL ---
-  renderRevealConfirmationModal() {
-    return `
-      <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-        <div class="w-full max-w-md bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl p-5 space-y-4 animate-fadeIn text-center">
-          <div class="w-12 h-12 mx-auto rounded-full bg-[#3985FF]/10 border border-[#3985FF]/30 flex items-center justify-center text-[#3985FF]">
-            ${ICONS.shield}
-          </div>
-          <div class="space-y-1">
-            <h3 class="text-sm font-bold text-white">Biometric Authorization Required</h3>
-            <p class="text-xs text-[#A5AFBF]">
-              Decryption of the full card number requires cryptographic passkey authorization via Cloudflare Worker backend.
-            </p>
-          </div>
-
-          <div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50] text-[11px] text-[#A5AFBF] space-y-1">
-            <div class="flex items-center justify-between text-white">
-              <span>Security Policy:</span>
-              <span class="text-[#20C982]">Zero Cleartext Persistence</span>
-            </div>
-            <div>Full numbers remain encrypted with client Web Crypto keys.</div>
-          </div>
-
-          <div class="space-y-2 pt-2">
-            <button id="btn-confirm-reveal-action" class="w-full py-2 rounded-xl text-xs font-semibold bg-[#3985FF] text-white">
-              Authorize with Passkey / Face ID
-            </button>
-            <button id="btn-cancel-reveal" class="w-full py-1.5 text-xs text-[#A5AFBF] hover:text-white">
-              Cancel
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- BIOMETRIC SETUP MODAL ---
-  renderBiometricSetupModal() {
-    return `
-      <div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-        <div class="w-full max-w-md bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl p-5 space-y-4 animate-fadeIn">
-          <div class="flex items-center justify-between border-b border-[#343E50] pb-3">
-            <h3 class="text-xs font-bold text-white uppercase tracking-wider">Biometric Setup</h3>
-            <button id="btn-close-bio-setup" class="text-[#A5AFBF] hover:text-white">${ICONS.close}</button>
-          </div>
-
-          <div class="space-y-3 text-xs">
-            <div class="flex items-center justify-between p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-              <div class="flex items-center gap-2.5">
-                ${ICONS.faceId}
-                <div>
-                  <div class="font-medium text-white">Enable Face ID</div>
-                  <div class="text-[10px] text-[#A5AFBF]">Unlock Card Vault using facial recognition</div>
-                </div>
-              </div>
-              <input type="checkbox" class="w-4 h-4 rounded text-[#3985FF]">
-            </div>
-
-            <div class="flex items-center justify-between p-3 rounded-xl bg-[#242B39] border border-[#343E50]">
-              <div class="flex items-center gap-2.5">
-                ${ICONS.fingerprint}
-                <div>
-                  <div class="font-medium text-white">Enable Touch ID / Fingerprint</div>
-                  <div class="text-[10px] text-[#A5AFBF]">Unlock Card Vault using biometric sensor</div>
-                </div>
-              </div>
-              <input type="checkbox" class="w-4 h-4 rounded text-[#3985FF]">
-            </div>
-          </div>
-
-          <p class="text-[11px] text-[#A5AFBF]">
-            WebAuthn credential registration will occur on your device via the Cloudflare Worker security endpoint.
-          </p>
-
-          <button id="btn-save-bio-settings" class="w-full py-2 rounded-xl text-xs font-semibold bg-[#3985FF] text-white">
-            Save Preferences
-          </button>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- RECOVERY MODAL (48-Hour Policy) ---
-  renderRecoveryModal() {
-    return `
-      <div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-        <div class="w-full max-w-md bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl p-5 space-y-4 animate-fadeIn">
-          <div class="flex items-center justify-between border-b border-[#343E50] pb-3">
-            <h3 class="text-xs font-bold text-white uppercase tracking-wider">48-Hour Master Password Recovery</h3>
-            <button id="btn-close-recovery" class="text-[#A5AFBF] hover:text-white">${ICONS.close}</button>
-          </div>
-
-          <div class="p-3.5 rounded-xl bg-[#F2AD45]/10 border border-[#F2AD45]/30 text-[#F2AD45] text-xs space-y-1">
-            <div class="font-semibold">Security Recovery Policy Active</div>
-            <p class="text-[11px] opacity-90">
-              When biometric access is unavailable, a mandatory 48-hour safety delay prevents unauthorized vault recovery.
-            </p>
-          </div>
-
-          <div class="rounded-xl bg-[#242B39] border border-[#343E50] p-3 text-xs space-y-2">
-            <div class="flex items-center justify-between">
-              <span class="text-[#A5AFBF]">Identity Verification:</span>
-              <span class="text-white font-mono">Pending Initiation</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-[#A5AFBF]">Recovery Timer:</span>
-              <span class="text-white font-mono">48:00:00 (Awaiting Backend)</span>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Enter Master Password / Recovery Key</label>
-            <input type="password" placeholder="••••••••••••••••" class="w-full bg-[#242B39] border border-[#343E50] rounded-lg p-2 text-white focus:outline-none focus:border-[#3985FF] text-xs font-mono">
-          </div>
-
-          <button id="btn-submit-recovery" class="w-full py-2 rounded-xl text-xs font-semibold bg-[#3985FF] text-white">
-            Initiate Secure Recovery
-          </button>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- HONEST BACKEND REQUIRED NOTICE MODAL ---
-  renderNoticeModal() {
-    const payload = this.modalPayload || { title: 'Backend Integration Required', message: 'This operation requires future Cloudflare Worker backend services.' };
-    return `
-      <div class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-        <div class="w-full max-w-sm bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl p-5 space-y-3 animate-fadeIn text-center">
-          <div class="w-10 h-10 mx-auto rounded-full bg-[#3985FF]/10 border border-[#3985FF]/30 flex items-center justify-center text-[#3985FF]">
-            ${ICONS.shield}
-          </div>
-          <h3 class="text-xs font-bold text-white uppercase tracking-wider">${payload.title}</h3>
-          <p class="text-xs text-[#A5AFBF]">${payload.message}</p>
-          <button id="btn-close-notice" class="w-full py-2 rounded-xl text-xs font-semibold bg-[#3985FF] text-white mt-2">
-            Acknowledge
-          </button>
-        </div>
-      </div>
-    `;
-  }
-
-  // --- EVENT HANDLERS ---
-  bindEvents() {
-    // Navigation Sub-tabs
-    this.host.querySelectorAll('[data-vault-tab]').forEach(btn => {
-      btn.onclick = (e) => {
-        e.preventDefault();
-        const tab = btn.getAttribute('data-vault-tab');
-        if (tab && this.state.activeSubTab !== tab) {
-          this.state.activeSubTab = tab;
-          this.render();
-        }
-      };
-    });
-
-    // Main Add Card button
-    const addMain = this.host.querySelector('#btn-add-card-main');
-    if (addMain) {
-      addMain.onclick = () => {
-        this.wizard.isOpen = true;
-        this.wizard.step = 1;
-        this.render();
-      };
-    }
-
-    const addEmpty = this.host.querySelector('#btn-add-card-empty');
-    if (addEmpty) {
-      addEmpty.onclick = () => {
-        this.wizard.isOpen = true;
-        this.wizard.step = 1;
-        this.render();
-      };
-    }
-
-    // Lock Vault Toggle
-    const lockBtn = this.host.querySelector('#btn-lock-toggle');
-    if (lockBtn) {
-      lockBtn.onclick = () => {
-        this.state.isVaultLocked = !this.state.isVaultLocked;
-        this.render();
-      };
-    }
-
-    const lockNow = this.host.querySelector('#btn-lock-now');
-    if (lockNow) {
-      lockNow.onclick = () => {
-        this.state.isVaultLocked = true;
-        this.render();
-      };
-    }
-
-    // Unlock button
-    const unlockBtn = this.host.querySelector('#btn-unlock-vault');
-    if (unlockBtn) {
-      unlockBtn.onclick = () => {
-        this.state.isVaultLocked = false;
-        this.render();
-      };
-    }
-
-    // Card Details Click
-    this.host.querySelectorAll('[data-card-id]').forEach(el => {
-      el.onclick = (e) => {
-        // Ignore if clicked on favorite icon
-        if (e.target.closest('[data-fav-card]')) return;
-        const id = el.getAttribute('data-card-id');
-        if (id) {
-          this.state.activeCardId = id;
-          this.activeModal = 'details';
-          this.render();
-        }
-      };
-    });
-
-    // Favorite button on card tile
-    this.host.querySelectorAll('[data-fav-card]').forEach(btn => {
-      btn.onclick = (e) => {
-        e.stopPropagation();
-        const id = btn.getAttribute('data-fav-card');
-        const card = this.state.cards.find(c => c.id === id);
-        if (card) {
-          card.isFavorite = !card.isFavorite;
-          this.saveSessionCards();
-          this.render();
-        }
-      };
-    });
-
-    // Wizard Controls
-    const closeWiz = this.host.querySelector('#btn-close-wizard');
-    if (closeWiz) {
-      closeWiz.onclick = () => {
-        this.wizard.isOpen = false;
-        this.render();
-      };
-    }
-
-    const nextWiz = this.host.querySelector('#btn-wizard-next');
-    if (nextWiz) {
-      nextWiz.onclick = () => {
-        this.collectWizardInputs();
-        if (this.wizard.step < 4) {
-          this.wizard.step++;
-          this.render();
-        } else {
-          // Final Step: Save Card to Session State
-          this.saveNewCardFromWizard();
-        }
-      };
-    }
-
-    const prevWiz = this.host.querySelector('#btn-wizard-prev');
-    if (prevWiz) {
-      prevWiz.onclick = () => {
-        this.collectWizardInputs();
-        if (this.wizard.step > 1) {
-          this.wizard.step--;
-          this.render();
-        }
-      };
-    }
-
-    // Step 1: Select Type
-    this.host.querySelectorAll('[data-select-type]').forEach(btn => {
-      btn.onclick = () => {
-        const typeId = btn.getAttribute('data-select-type');
-        if (typeId) {
-          this.wizard.selectedTypeId = typeId;
-          const t = CARD_TYPES.find(x => x.id === typeId);
-          if (t && t.defaultNetwork) {
-            this.wizard.formData.network = t.defaultNetwork;
-          }
-          this.render();
-        }
-      };
-    });
-
-    // Step 4: Select Theme
-    this.host.querySelectorAll('[data-select-theme]').forEach(btn => {
-      btn.onclick = () => {
-        const thId = btn.getAttribute('data-select-theme');
-        if (thId) {
-          this.wizard.formData.theme = thId;
-          this.render();
-        }
-      };
-    });
-
-    // Search Card Type filter
-    const searchType = this.host.querySelector('#input-wizard-type-search');
-    if (searchType) {
-      searchType.oninput = (e) => {
-        const q = e.target.value.toLowerCase();
-        this.host.querySelectorAll('[data-select-type]').forEach(btn => {
-          const text = btn.innerText.toLowerCase();
-          btn.parentElement.classList.toggle('hidden', !text.includes(q));
-        });
-      };
-    }
-
-    // Search Cards in Management view
-    const searchCards = this.host.querySelector('#input-card-search');
-    if (searchCards) {
-      searchCards.oninput = (e) => {
-        this.state.searchQuery = e.target.value;
-        const slot = this.host.querySelector('#vault-view-slot');
-        if (slot) slot.innerHTML = this.renderActiveSubView();
-      };
-    }
-
-    // Sort Cards
-    const sortSelect = this.host.querySelector('#select-card-sort');
-    if (sortSelect) {
-      sortSelect.onchange = (e) => {
-        this.state.sortOrder = e.target.value;
-        this.render();
-      };
-    }
-
-    // Grid / List toggle
-    const gridBtn = this.host.querySelector('#btn-view-grid');
-    if (gridBtn) {
-      gridBtn.onclick = () => {
-        this.state.viewMode = 'grid';
-        this.render();
-      };
-    }
-    const listBtn = this.host.querySelector('#btn-view-list');
-    if (listBtn) {
-      listBtn.onclick = () => {
-        this.state.viewMode = 'list';
-        this.render();
-      };
-    }
-
-    // Category filters on Dashboard
-    this.host.querySelectorAll('[data-cat-filter]').forEach(btn => {
-      btn.onclick = () => {
-        const cat = btn.getAttribute('data-cat-filter');
-        this.state.activeSubTab = cat;
-        this.render();
-      };
-    });
-
-    // Modals Close handlers
-    const closeDetails = this.host.querySelector('#btn-close-details');
-    if (closeDetails) closeDetails.onclick = () => { this.activeModal = null; this.render(); };
-    const closeDetailsFoot = this.host.querySelector('#btn-close-details-footer');
-    if (closeDetailsFoot) closeDetailsFoot.onclick = () => { this.activeModal = null; this.render(); };
-
-    // Reveal button in Details
-    const revealBtn = this.host.querySelector('#btn-trigger-reveal');
-    if (revealBtn) {
-      revealBtn.onclick = () => {
-        this.activeModal = 'reveal';
-        this.render();
-      };
-    }
-
-    // Reveal modal actions
-    const confirmReveal = this.host.querySelector('#btn-confirm-reveal-action');
-    if (confirmReveal) {
-      confirmReveal.onclick = () => {
-        this.activeModal = 'notice';
-        this.modalPayload = {
-          title: 'Backend Integration Required',
-          message: 'Secure biometric authentication & card decryption will be performed via Cloudflare Worker backend.'
-        };
-        this.render();
-      };
-    }
-
-    const cancelReveal = this.host.querySelector('#btn-cancel-reveal');
-    if (cancelReveal) {
-      cancelReveal.onclick = () => {
-        this.activeModal = 'details';
-        this.render();
-      };
-    }
-
-    // Delete Card
-    const delCard = this.host.querySelector('#btn-delete-card-active');
-    if (delCard) {
-      delCard.onclick = () => {
-        this.state.cards = this.state.cards.filter(c => c.id !== this.state.activeCardId);
-        this.saveSessionCards();
-        this.activeModal = null;
-        this.render();
-      };
-    }
-
-    // Biometric & Recovery Modals
-    const openBio = this.host.querySelector('#btn-open-bio-setup');
-    if (openBio) openBio.onclick = () => { this.activeModal = 'biometric_setup'; this.render(); };
-    const closeBio = this.host.querySelector('#btn-close-bio-setup');
-    if (closeBio) closeBio.onclick = () => { this.activeModal = null; this.render(); };
-    const saveBio = this.host.querySelector('#btn-save-bio-settings');
-    if (saveBio) saveBio.onclick = () => {
-      this.activeModal = 'notice';
-      this.modalPayload = { title: 'Backend Integration Required', message: 'Biometric passkey registration will be saved to your Private Volt backend profile.' };
-      this.render();
-    };
-
-    const openRec = this.host.querySelector('#btn-open-recovery');
-    if (openRec) openRec.onclick = () => { this.activeModal = 'recovery'; this.render(); };
-    const openRecFromLock = this.host.querySelector('#btn-open-recovery-from-lock');
-    if (openRecFromLock) openRecFromLock.onclick = () => { this.activeModal = 'recovery'; this.render(); };
-    const closeRec = this.host.querySelector('#btn-close-recovery');
-    if (closeRec) closeRec.onclick = () => { this.activeModal = null; this.render(); };
-    const submitRec = this.host.querySelector('#btn-submit-recovery');
-    if (submitRec) submitRec.onclick = () => {
-      this.activeModal = 'notice';
-      this.modalPayload = { title: 'Backend Verification Required', message: 'Master password verification & 48-hour recovery countdown require active backend verification.' };
-      this.render();
-    };
-
-    // Notice Modal Close
-    const closeNotice = this.host.querySelector('#btn-close-notice');
-    if (closeNotice) closeNotice.onclick = () => { this.activeModal = null; this.render(); };
-
-    // Generic Action buttons (e.g. Export, Backup)
-    this.host.querySelectorAll('[data-action]').forEach(btn => {
-      btn.onclick = () => {
-        const act = btn.getAttribute('data-action');
-        this.activeModal = 'notice';
-        this.modalPayload = {
-          title: 'Backend Required',
-          message: `The ${act} operation will be executed securely via the Cloudflare Worker backend.`
-        };
-        this.render();
-      };
-    });
-  }
-
-  collectWizardInputs() {
-    const nick = this.host.querySelector('#wiz-nickname');
-    if (nick) this.wizard.formData.nickname = nick.value;
-    const bank = this.host.querySelector('#wiz-bankName');
-    if (bank) this.wizard.formData.bankName = bank.value;
-    const holder = this.host.querySelector('#wiz-cardholderName');
-    if (holder) this.wizard.formData.cardholderName = holder.value;
-    const net = this.host.querySelector('#wiz-network');
-    if (net) this.wizard.formData.network = net.value;
-    const num = this.host.querySelector('#wiz-cardNumber');
-    if (num) this.wizard.formData.cardNumber = num.value;
-    const mm = this.host.querySelector('#wiz-expiryMonth');
-    if (mm) this.wizard.formData.expiryMonth = mm.value;
-    const yy = this.host.querySelector('#wiz-expiryYear');
-    if (yy) this.wizard.formData.expiryYear = yy.value;
-    const cat = this.host.querySelector('#wiz-category');
-    if (cat) this.wizard.formData.category = cat.value;
-    const tags = this.host.querySelector('#wiz-tags');
-    if (tags) this.wizard.formData.tags = tags.value;
-    const fav = this.host.querySelector('#wiz-isFavorite');
-    if (fav) this.wizard.formData.isFavorite = fav.checked;
-    const notes = this.host.querySelector('#wiz-notes');
-    if (notes) this.wizard.formData.notes = notes.value;
-  }
-
-  saveNewCardFromWizard() {
-    const type = CARD_TYPES.find(t => t.id === this.wizard.selectedTypeId) || CARD_TYPES[0];
-    const newCard = {
-      id: 'card_' + Date.now(),
-      typeId: type.id,
-      typeName: type.name,
-      categoryId: type.categoryId,
-      nickname: this.wizard.formData.nickname || type.name,
-      bankName: this.wizard.formData.bankName || 'PRIVATE VOLT',
-      cardholderName: this.wizard.formData.cardholderName || 'VALUED MEMBER',
-      network: this.wizard.formData.network || 'visa',
-      cardNumber: this.wizard.formData.cardNumber || '4532 0000 0000 1234',
-      expiryMonth: this.wizard.formData.expiryMonth || '12',
-      expiryYear: this.wizard.formData.expiryYear || '2028',
-      category: this.wizard.formData.category || 'Personal',
-      tags: this.wizard.formData.tags || 'Primary',
-      isFavorite: !!this.wizard.formData.isFavorite,
-      theme: this.wizard.formData.theme || 'obsidian',
-      notes: this.wizard.formData.notes || '',
-      createdAt: new Date().toISOString()
-    };
-
-    this.state.cards.unshift(newCard);
-    this.saveSessionCards();
-    this.wizard.isOpen = false;
-    this.state.activeSubTab = 'all';
+  val(id) { return this.host.querySelector('#' + id)?.value ?? ''; }
+  setMsg(id, t) { const el = this.host.querySelector('#' + id); if (el) el.textContent = t; }
+  toast(t, bad = false) { this.s.notice = { t, bad }; clearTimeout(this.toastT); this.toastT = setTimeout(() => { this.s.notice = null; this.render(); }, 8000); this.render(); }
+  touch() { clearTimeout(this.idleT); if (this.kek) this.idleT = setTimeout(() => this.lock(), 10 * 60e3); }
+  async init() {
     this.render();
+    const me = await fetch('/api/auth/me', { credentials: 'same-origin' }); const d = await me.json().catch(() => ({}));
+    if (!me.ok || !d.csrf) { this.s.view = 'error'; this.render(); return; }
+    this.csrf = d.csrf; await this.refreshStatus();
+  }
+  async refreshStatus() {
+    const r = await this.api('/api/cards/status');
+    if (!r.ok) { this.s.view = 'error'; this.render(); return; }
+    this.s.status = r.d; this.s.fetchedAt = Date.now();
+    this.s.view = !r.d.configured ? 'setup' : this.kek && r.d.unlocked ? 'ready' : 'locked';
+    if (this.s.view === 'ready' && !this.s.loaded) await this.loadCards();
+    if (this.s.view !== 'ready') { this.s.cards = []; this.s.loaded = false; }
+    this.render();
+  }
+  async loadCards() {
+    const r = await this.api('/api/cards'); if (!r.ok) return;
+    const out = [];
+    for (const row of r.d.cards) {
+      const c = { id: row.id, typeId: row.type_id, categoryId: row.category_id, network: row.network, theme: row.theme, isFavorite: !!row.is_favorite, archivedAt: row.archived_at, createdAt: row.created_at, wrappedDek: row.wrapped_dek, typeName: (CARD_TYPES.find((t) => t.id === row.type_id) || {}).name || row.type_id };
+      try { Object.assign(c, await decryptPreview(this.kek, row.id, row.wrapped_dek, row.preview_blob)); } catch { Object.assign(c, { corrupt: true, nickname: 'Unreadable card', bankName: '', cardholderName: '', last4: '????', category: '', tags: [] }); }
+      c.tags = Array.isArray(c.tags) ? c.tags : [];
+      out.push(c);
+    }
+    this.s.cards = out; this.s.loaded = true;
+  }
+  async lock() {
+    if (this.s.view === 'ready') await this.api('/api/cards/lock', 'POST', {});
+    this.kek = null; this.s.cards = []; this.s.loaded = false; this.s.revealed = null; this.s.audit = null; this.modal = null; this.verify = null; this.wiz = { open: false, step: 1, typeId: 'debit', editId: null, f: blankForm() };
+    clearTimeout(this.idleT); await this.refreshStatus();
+  }
+  async stepup(purpose, cardId, method, secret) {
+    const body = { purpose, method }; if (cardId) body.card_id = cardId;
+    if (method === 'secret') { if (!secret) return { ok: false, msg: 'Enter your secret code.' }; body.secret = secret; }
+    else {
+      const o = await this.api('/api/cards/passkey/options', 'POST', {});
+      if (!o.ok || !o.d.options) return { ok: false, msg: 'No passkey is registered.' };
+      try { const c = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(o.d.options) }); body.cid = o.d.cid; body.response = c.toJSON(); } catch { return { ok: false, msg: 'Passkey verification was cancelled or is not supported here.' }; }
+    }
+    const r = await this.api('/api/cards/stepup', 'POST', body);
+    return r.ok ? { ok: true, grant: r.d.grant } : { ok: false, msg: r.d.message || 'Verification failed.' };
+  }
+  ask(purpose, cardId) { return new Promise((res) => { this.verify = { purpose, cardId, res }; this.render(); }); }
+
+  // ---------- derived data ----------
+  live() { return this.s.cards.filter((c) => !c.archivedAt); }
+  stats() {
+    const c = this.live(), has = (c2, a) => a.some((x) => c2.typeId.includes(x));
+    return { total: c.length, debit: c.filter((x) => ['debit', 'virtual_debit', 'business_debit'].includes(x.typeId)).length, credit: c.filter((x) => ['credit', 'virtual_credit', 'business_credit', 'charge', 'secured_credit'].includes(x.typeId)).length, virtual: c.filter((x) => has(x, ['virtual', 'single_use', 'disposable'])).length, membership: c.filter((x) => x.categoryId === 'membership').length, favorites: c.filter((x) => x.isFavorite).length };
+  }
+
+  // ---------- rendering ----------
+  render() {
+    const st = this.s.status, v = this.s.view, ready = v === 'ready';
+    this.host.innerHTML = `<div class="w-full space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#1C2230] p-3.5 sm:p-4 rounded-xl border border-[#343E50]">
+        <div class="flex items-center gap-3"><div class="w-9 h-9 rounded-lg bg-[#242B39] border border-[#343E50] flex items-center justify-center text-[#3985FF]">${ICONS.card}</div>
+          <div><div class="flex items-center gap-2 flex-wrap"><h1 class="text-sm font-semibold text-[#F1F3F7] tracking-wide">Card Vault</h1>
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#3985FF]/15 text-[#3985FF] border border-[#3985FF]/30">End-to-end encrypted</span>
+            ${ready ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#20C982]/15 text-[#20C982] border border-[#20C982]/30 flex items-center gap-1">${ICONS.unlock} Unlocked</span>` : v === 'locked' ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#ED727C]/15 text-[#ED727C] border border-[#ED727C]/30 flex items-center gap-1">${ICONS.lock} Locked</span>` : ''}</div>
+            <p class="text-[11px] text-[#A5AFBF]">Cards are encrypted in your browser. The server stores ciphertext only. CVV/CVC is never stored.</p></div></div>
+        ${ready ? `<div class="flex items-center gap-2 flex-wrap"><button data-act="lock" class="${BTN2} flex items-center gap-1.5">${ICONS.lock}<span>Lock Vault</span></button><button data-act="add" class="${BTN} flex items-center gap-1.5">${ICONS.plus}<span>Add New Card</span></button></div>` : ''}
+      </div>
+      ${this.s.notice ? `<div class="p-3 rounded-xl border text-xs ${this.s.notice.bad ? 'bg-[#ED727C]/10 border-[#ED727C]/30 text-[#ED727C]' : 'bg-[#20C982]/10 border-[#20C982]/30 text-[#20C982]'}">${esc(this.s.notice.t)}</div>` : ''}
+      ${ready ? `<div class="flex items-center gap-1.5 border-b border-[#343E50] pb-2 overflow-x-auto no-scrollbar text-xs">${TABS.map(([id, label, ic]) => `<button data-act="tab" data-id="${id}" class="px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition-all flex items-center gap-1.5 ${this.s.tab === id ? 'bg-[#242B39] text-[#3985FF] border border-[#343E50]' : 'text-[#A5AFBF] hover:text-[#F1F3F7] hover:bg-[#1C2230]'}"><span class="opacity-80">${ICONS[ic]}</span><span>${label}</span></button>`).join('')}</div>` : ''}
+      <div id="vault-view-slot" class="space-y-4">${this.body()}</div>
+    </div>${this.modals()}`;
+    this.paint();
+    clearInterval(this.tick);
+    if (this.modal === 'recovery' && st?.recovery?.state === 'waiting') this.tick = setInterval(() => { const el = this.host.querySelector('#rec-timer'); if (el) el.textContent = this.countdown(); }, 1000);
+  }
+  paint() { this.host.querySelectorAll('[data-bg]').forEach((el) => { el.style.backgroundColor = el.dataset.bg; }); this.host.querySelectorAll('[data-fg]').forEach((el) => { el.style.color = el.dataset.fg; }); }
+  countdown() {
+    const r = this.s.status?.recovery; if (!r || r.state !== 'waiting') return '';
+    const serverNow = this.s.status.serverTime + (Date.now() - this.s.fetchedAt), ms = Math.max(0, r.readyAt - serverNow), h = Math.floor(ms / 3600e3), mi = Math.floor((ms % 3600e3) / 60e3), se = Math.floor((ms % 60e3) / 1000);
+    return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}:${String(se).padStart(2, '0')}`;
+  }
+  body() {
+    const v = this.s.view;
+    if (v === 'loading') return `<div class="${PANEL} text-center text-xs text-[#A5AFBF]">Loading Card Vault…</div>`;
+    if (v === 'error') return `<div class="${PANEL} text-center text-xs text-[#ED727C]">The Card Vault service is not reachable. Reload the page, or try again later.</div>`;
+    if (v === 'setup') return this.setupScreen();
+    if (v === 'locked') return this.lockScreen();
+    const t = this.s.tab;
+    if (t === 'dashboard') return this.dashboard();
+    if (LIST_TABS.has(t)) return this.management();
+    return t === 'categories' ? this.categories() : t === 'security' ? this.security() : t === 'activity' ? this.activity() : this.settings();
+  }
+  setupScreen() {
+    return `<div class="max-w-md mx-auto p-6 rounded-2xl bg-[#242B39] border border-[#343E50] space-y-3 my-6 text-xs">
+      <h2 class="text-base font-bold text-[#F1F3F7] text-center">Set up Card Vault encryption</h2>
+      <p class="text-[#A5AFBF]">Choose a <b class="text-white">Card Vault passphrase</b>. It encrypts your cards in this browser and is never sent to the server. It is separate from your file-vault encryption.</p>
+      <div class="p-3 rounded-xl bg-[#F2AD45]/10 border border-[#F2AD45]/30 text-[#F2AD45]">If you forget this passphrase your cards <b>cannot be recovered</b> by anyone, including the 48-hour recovery.</div>
+      <input id="su-pass" type="password" autocomplete="new-password" placeholder="Passphrase (14+ characters)" class="${IN}"><input id="su-pass2" type="password" autocomplete="new-password" placeholder="Repeat passphrase" class="${IN}"><input id="su-secret" type="password" autocomplete="off" placeholder="Your account secret code" class="${IN}">
+      <div id="su-msg" class="text-[11px] text-[#ED727C] min-h-[1rem]"></div><button data-act="setup" class="${BTN} w-full">Create encrypted Card Vault</button></div>`;
+  }
+  lockScreen() {
+    const st = this.s.status, blk = st.block, pk = st.passkeys > 0;
+    return `<div class="max-w-md mx-auto p-6 sm:p-8 rounded-2xl bg-[#242B39] border border-[#343E50] text-center space-y-4 shadow-xl my-6">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-[#1C2230] border border-[#343E50] flex items-center justify-center text-[#3985FF]">${ICONS.lock}</div>
+      <div class="space-y-1"><h2 class="text-base font-bold text-[#F1F3F7]">Card Vault Locked</h2><p class="text-xs text-[#A5AFBF]">Enter your Card Vault passphrase${st.unlocked ? '.' : ' and verify yourself.'}</p></div>
+      ${blk ? `<div class="p-3 rounded-xl bg-[#ED727C]/10 border border-[#ED727C]/30 text-[#ED727C] text-xs">${blk === 'locked' ? 'Too many failed attempts. The Card Vault is locked until you complete recovery (Security Center).' : `Too many failed attempts. Try again after ${esc(fmtT(st.cooldownUntil))}.`}</div>` : ''}
+      <div class="space-y-2 text-left text-xs"><input id="lk-pass" type="password" autocomplete="off" placeholder="Card Vault passphrase" class="${IN}">${st.unlocked ? '' : `<input id="lk-secret" type="password" autocomplete="off" placeholder="Account secret code" class="${IN}">`}</div>
+      <div id="lk-msg" class="text-[11px] text-[#ED727C] min-h-[1rem]"></div>
+      <div class="space-y-2"><button data-act="unlock-secret" class="${BTN} w-full py-2.5">Unlock Card Vault</button>${pk && !st.unlocked ? `<button data-act="unlock-passkey" class="${BTN2} w-full flex items-center justify-center gap-2">${ICONS.fingerprint.replace('w-8 h-8', 'w-4 h-4')}<span>Unlock with device passkey</span></button>` : ''}
+        <button data-act="recovery" class="w-full py-2 rounded-xl text-xs font-medium text-[#A5AFBF] hover:text-[#F1F3F7] transition-all">Recovery options (48 h)</button></div></div>`;
+  }
+  stat(l, n, c, d) { return `<div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50]"><div class="text-[11px] font-medium text-[#A5AFBF]">${l}</div><div class="text-xl font-bold mt-1 font-mono" data-fg="${c}">${n}</div><div class="text-[10px] text-[#A5AFBF] mt-0.5">${d}</div></div>`; }
+  dashboard() {
+    const s = this.stats(), st = this.s.status, cards = this.live();
+    return `<div class="space-y-4"><div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">${this.stat('Total Cards', s.total, '#F1F3F7', 'Stored encrypted')}${this.stat('Debit Cards', s.debit, '#3985FF', 'Physical & virtual')}${this.stat('Credit Cards', s.credit, '#795CFF', 'Revolving accounts')}${this.stat('Virtual Cards', s.virtual, '#16B8D4', 'Online use')}${this.stat('Memberships', s.membership, '#20C982', 'Loyalty & clubs')}${this.stat('Favorite Cards', s.favorites, '#F2AD45', 'Quick access')}</div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3"><div class="md:col-span-2 ${PANEL} space-y-3"><div><h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Card Categories</h3><p class="text-[11px] text-[#A5AFBF]">${CARD_TYPES.length} card types across ${CARD_CATEGORIES.length} groups</p></div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${CARD_CATEGORIES.map((c) => `<button data-act="tab" data-id="${c.id}" class="p-2.5 rounded-lg bg-[#1C2230] hover:bg-[#2B3343] border border-[#343E50] text-left transition-all"><div class="text-[10px] font-mono uppercase" data-fg="${c.color}">Group ${c.group}</div><div class="text-xs font-medium text-[#F1F3F7] mt-0.5 truncate">${esc(c.name)}</div></button>`).join('')}</div></div>
+        <div class="${PANEL} space-y-3 flex flex-col justify-between"><div class="space-y-2"><div class="flex items-center justify-between"><h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Security Health</h3><span class="w-2 h-2 rounded-full ${st.passkeys > 0 ? 'bg-[#20C982]' : 'bg-[#F2AD45]'}"></span></div>
+          <div class="space-y-1.5 text-[11px]">${[['Encryption', 'AES-256-GCM (browser)', '#20C982'], ['Device passkey', st.passkeys > 0 ? `${st.passkeys} registered` : 'None registered', st.passkeys > 0 ? '#20C982' : '#F2AD45'], ['Failed attempts', String(st.failedAttempts), st.failedAttempts ? '#F2AD45' : '#20C982'], ['CVV storage', 'Never stored', '#20C982']].map(([a, b, c]) => `<div class="flex items-center justify-between py-1 border-b border-[#343E50]/60"><span class="text-[#A5AFBF]">${a}</span><span class="font-mono" data-fg="${c}">${esc(b)}</span></div>`).join('')}</div></div>
+          <button data-act="tab" data-id="security" class="w-full py-1.5 text-center text-xs font-medium rounded-lg bg-[#1C2230] text-[#3985FF] border border-[#343E50] hover:bg-[#2B3343] transition-all">Security Center &rarr;</button></div></div>
+      <div class="${PANEL} space-y-3"><div class="flex items-center justify-between"><h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Recently Added Cards</h3>${cards.length ? `<button data-act="tab" data-id="all" class="text-xs text-[#3985FF] hover:underline">View All (${cards.length}) &rarr;</button>` : ''}</div>
+        ${cards.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">${cards.slice(0, 6).map((c) => this.tile(c)).join('')}</div>` : `<div class="p-8 text-center rounded-xl bg-[#1C2230]/70 border border-[#343E50]/70 space-y-3"><div class="text-sm font-semibold text-[#F1F3F7]">No cards added yet</div><p class="text-xs text-[#A5AFBF] max-w-sm mx-auto">Your Card Vault is empty. Add a card with the wizard; it is encrypted before it leaves this device.</p><button data-act="add" class="${BTN} inline-flex items-center gap-1.5">${ICONS.plus}<span>Add First Card</span></button></div>`}</div></div>`;
+  }
+  tile(c) {
+    const th = CARD_THEMES.find((t) => t.id === c.theme) || CARD_THEMES[0], nw = CARD_NETWORKS.find((n) => n.id === c.network) || CARD_NETWORKS[0];
+    return `<div data-act="open" data-id="${esc(c.id)}" class="group relative rounded-xl p-4 bg-gradient-to-br ${th.bgClass} border border-[#343E50] hover:border-[#3985FF]/60 transition-all cursor-pointer shadow-md overflow-hidden flex flex-col justify-between min-h-[190px] ${c.archivedAt ? 'opacity-60' : ''}">
+      <div class="flex items-center justify-between"><span class="text-xs font-bold tracking-wider text-white uppercase truncate max-w-[140px]">${esc(c.bankName || c.nickname || 'Card')}</span><div class="flex items-center gap-2"><span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold bg-black/40 text-white/90 border border-white/20">${esc(nw.badge)}</span><button data-act="fav" data-id="${esc(c.id)}" class="text-white/60 hover:text-amber-400 transition-all p-1">${c.isFavorite ? ICONS.starFilled : ICONS.star}</button></div></div>
+      <div class="flex items-center gap-2 my-2">${ICONS.chip}<span class="text-white/60">${ICONS.contactless}</span></div>
+      <div class="text-base sm:text-lg font-mono font-semibold tracking-widest text-white/95 drop-shadow">•••• •••• •••• ${esc(c.last4 || '••••')}</div>
+      <div class="flex items-end justify-between pt-1 border-t border-white/10 text-[10px] text-white/80"><div><div class="text-[8px] uppercase tracking-wider text-white/60">Cardholder</div><div class="font-medium tracking-wide uppercase truncate max-w-[130px]">${esc(c.cardholderName || '—')}</div></div><div class="text-right"><div class="text-[8px] uppercase tracking-wider text-white/60">Expiry</div><div class="font-mono font-medium">Encrypted</div></div></div></div>`;
+  }
+  management() {
+    const t = this.s.tab; let list = [...this.s.cards];
+    list = t === 'archived' ? list.filter((c) => c.archivedAt) : list.filter((c) => !c.archivedAt);
+    if (CARD_CATEGORIES.some((c) => c.id === t)) list = list.filter((c) => c.categoryId === t); else if (t === 'favorites') list = list.filter((c) => c.isFavorite);
+    const q = this.s.q.trim().toLowerCase();
+    if (q) list = list.filter((c) => [c.nickname, c.cardholderName, c.bankName, c.last4, c.category, ...(c.tags || [])].some((x) => String(x || '').toLowerCase().includes(q))); // searches only the decrypted preview in memory, never the full number
+    if (this.s.sort === 'name') list.sort((a, b) => (a.nickname || '').localeCompare(b.nickname || '')); else if (this.s.sort === 'bank') list.sort((a, b) => (a.bankName || '').localeCompare(b.bankName || ''));
+    return `<div class="space-y-3"><div class="${PANEL} !p-3 flex flex-col sm:flex-row items-center justify-between gap-2.5"><div class="relative w-full sm:w-72"><span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#A5AFBF]">${ICONS.search}</span><input id="q-cards" type="text" value="${esc(this.s.q)}" placeholder="Search name, bank, tag or last 4…" class="w-full bg-[#1C2230] text-xs text-[#F1F3F7] placeholder-[#A5AFBF]/60 pl-8 pr-3 py-1.5 rounded-lg border border-[#343E50] focus:outline-none focus:border-[#3985FF]"></div>
+      <div class="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end"><select id="sort-cards" class="bg-[#1C2230] text-xs text-[#F1F3F7] px-2.5 py-1.5 rounded-lg border border-[#343E50] focus:outline-none focus:border-[#3985FF]"><option value="recent" ${this.s.sort === 'recent' ? 'selected' : ''}>Recently Added</option><option value="name" ${this.s.sort === 'name' ? 'selected' : ''}>Name (A-Z)</option><option value="bank" ${this.s.sort === 'bank' ? 'selected' : ''}>Bank / Issuer</option></select>
+      <div class="flex items-center rounded-lg bg-[#1C2230] border border-[#343E50] p-0.5"><button data-act="mode" data-id="grid" class="p-1 rounded ${this.s.mode === 'grid' ? 'bg-[#242B39] text-[#3985FF]' : 'text-[#A5AFBF]'}">${ICONS.grid}</button><button data-act="mode" data-id="list" class="p-1 rounded ${this.s.mode === 'list' ? 'bg-[#242B39] text-[#3985FF]' : 'text-[#A5AFBF]'}">${ICONS.list}</button></div></div></div>
+      ${!list.length ? `<div class="${PANEL} p-8 text-center space-y-2"><div class="text-xs font-semibold text-[#F1F3F7]">No cards here</div><p class="text-[11px] text-[#A5AFBF]">Nothing matches this tab or search.</p></div>` : this.s.mode === 'grid' ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">${list.map((c) => this.tile(c)).join('')}</div>` :
+      `<div class="rounded-xl bg-[#242B39] border border-[#343E50] overflow-hidden"><div class="overflow-x-auto"><table class="w-full text-left text-xs"><thead class="bg-[#1C2230] text-[#A5AFBF] text-[11px] border-b border-[#343E50]"><tr><th class="p-3">Card</th><th class="p-3">Type</th><th class="p-3">Issuer</th><th class="p-3">Number</th><th class="p-3 text-right">Actions</th></tr></thead><tbody class="divide-y divide-[#343E50]">${list.map((c) => `<tr class="hover:bg-[#1C2230]/50 transition-all cursor-pointer" data-act="open" data-id="${esc(c.id)}"><td class="p-3 font-medium text-[#F1F3F7]"><span class="inline-block w-2 h-2 rounded-full mr-2" data-bg="${(CARD_CATEGORIES.find((x) => x.id === c.categoryId) || {}).color || '#3985FF'}"></span>${esc(c.nickname || 'Untitled')}</td><td class="p-3 text-[#A5AFBF]">${esc(c.typeName)}</td><td class="p-3 text-[#A5AFBF]">${esc(c.bankName || '—')}</td><td class="p-3 font-mono text-[#F1F3F7]">•••• ${esc(c.last4)}</td><td class="p-3 text-right"><span class="px-2 py-1 rounded bg-[#1C2230] text-[#3985FF] text-[11px]">View &rarr;</span></td></tr>`).join('')}</tbody></table></div></div>`}</div>`;
+  }
+  categories() {
+    const cards = this.live(), tagCount = {}, catCount = {};
+    cards.forEach((c) => { (c.tags || []).forEach((t) => { tagCount[t] = (tagCount[t] || 0) + 1; }); if (c.category) catCount[c.category] = (catCount[c.category] || 0) + 1; });
+    return `<div class="grid grid-cols-1 md:grid-cols-2 gap-3"><div class="${PANEL} space-y-3"><h3 class="text-xs font-semibold text-[#F1F3F7]">Card Types by Group</h3><div class="space-y-2">${CARD_CATEGORIES.map((c) => `<div class="p-2.5 rounded-lg bg-[#1C2230] border border-[#343E50] flex items-center justify-between text-xs"><div class="flex items-center gap-2"><span class="w-3 h-3 rounded-full" data-bg="${c.color}"></span><span class="font-medium text-[#F1F3F7]">${esc(c.name)}</span></div><span class="font-mono text-[#A5AFBF] text-[11px]">${cards.filter((x) => x.categoryId === c.id).length} cards</span></div>`).join('')}</div></div>
+      <div class="${PANEL} space-y-3"><h3 class="text-xs font-semibold text-[#F1F3F7]">Your Labels and Tags</h3><div class="flex flex-wrap gap-1.5">${Object.entries(catCount).map(([k, n]) => `<span class="px-2.5 py-1 rounded-lg text-xs bg-[#1C2230] text-[#F1F3F7] border border-[#343E50]">${esc(k)} · ${n}</span>`).join('')}${Object.entries(tagCount).map(([k, n]) => `<span class="px-2.5 py-1 rounded-lg text-xs bg-[#1C2230] text-[#A5AFBF] border border-[#343E50]">#${esc(k)} · ${n}</span>`).join('') || (Object.keys(catCount).length ? '' : '<span class="text-[11px] text-[#A5AFBF]">No labels yet. They come from the cards you add.</span>')}</div>
+      <p class="text-[11px] text-[#A5AFBF] pt-2 border-t border-[#343E50]">Labels and tags are encrypted with the card, so the server cannot read them.</p></div></div>`;
+  }
+  security() {
+    const st = this.s.status, rec = st.recovery, pk = st.passkeys;
+    const blk = st.block === 'locked' ? 'Locked (recovery required)' : st.block === 'cooldown' ? 'Cooldown after failed attempts' : 'Normal';
+    return `<div class="space-y-4"><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div class="${PANEL} space-y-1"><div class="text-[11px] text-[#A5AFBF]">Vault Lock Status</div><div class="text-sm font-semibold text-[#20C982] flex items-center gap-1.5">${ICONS.unlock} Unlocked</div><p class="text-[10px] text-[#A5AFBF]">Server unlock expires ${esc(fmtT(st.unlockExpiresAt))}; the page also auto-locks after 10 minutes idle.</p></div>
+      <div class="${PANEL} space-y-1"><div class="text-[11px] text-[#A5AFBF]">Verification state</div><div class="text-sm font-semibold ${st.block ? 'text-[#ED727C]' : 'text-[#20C982]'}">${blk}</div><p class="text-[10px] text-[#A5AFBF]">Failed attempts since last success: ${st.failedAttempts}. 5 → 15 min cooldown, 10 → locked until recovery.</p></div>
+      <div class="${PANEL} space-y-1"><div class="text-[11px] text-[#A5AFBF]">Device passkey</div><div class="text-sm font-semibold ${pk ? 'text-[#20C982]' : 'text-[#F2AD45]'} flex items-center gap-1.5">${ICONS.fingerprint.replace('w-8 h-8', 'w-4 h-4')} ${pk ? `${pk} registered` : 'Not registered'}</div><p class="text-[10px] text-[#A5AFBF]">Browsers can't tell Face ID from a fingerprint or device PIN; the device decides.</p></div></div>
+      <div class="${PANEL} space-y-3"><h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Passkey & Recovery</h3><div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <button data-act="bio" class="p-3 rounded-lg bg-[#1C2230] border border-[#343E50] hover:bg-[#2B3343] text-left space-y-1"><div class="text-xs font-medium text-[#F1F3F7]">Register a passkey</div><p class="text-[10px] text-[#A5AFBF]">Use device biometrics or PIN to verify card access</p></button>
+        <button data-act="recovery" class="p-3 rounded-lg bg-[#1C2230] border border-[#343E50] hover:bg-[#2B3343] text-left space-y-1"><div class="text-xs font-medium text-[#F1F3F7]">48-hour recovery</div><p class="text-[10px] text-[#A5AFBF]">${rec.state === 'waiting' ? `In progress · ready ${esc(fmtT(rec.readyAt))}` : rec.state === 'ready' ? 'Ready to complete' : 'Not requested'}</p></button>
+        <button data-act="lock" class="p-3 rounded-lg bg-[#1C2230] border border-[#343E50] hover:bg-[#2B3343] text-left space-y-1"><div class="text-xs font-medium text-[#ED727C]">Lock Vault now</div><p class="text-[10px] text-[#A5AFBF]">Drops the key and the server unlock</p></button></div></div></div>`;
+  }
+  activity() {
+    const a = this.s.audit;
+    if (!a) { if (!this.s.auditLoading) this.loadAudit(); return `<div class="${PANEL} text-center text-xs text-[#A5AFBF]">Loading activity…</div>`; }
+    const row = (t, e, x) => `<tr><td class="p-2.5 text-[#A5AFBF] whitespace-nowrap">${esc(fmtT(t))}</td><td class="p-2.5 text-[#F1F3F7]">${esc(EVENTS[e] || e)}</td><td class="p-2.5 font-mono text-[#A5AFBF]">${esc(x || '')}</td></tr>`;
+    const tbl = (title, rows) => `<div class="rounded-xl bg-[#242B39] border border-[#343E50] overflow-hidden"><div class="px-4 py-3 border-b border-[#343E50] text-xs font-semibold text-[#F1F3F7]">${title}</div><div class="overflow-x-auto max-h-96"><table class="w-full text-left text-xs"><tbody class="divide-y divide-[#343E50]">${rows || `<tr><td class="p-4 text-[#A5AFBF]">No events yet.</td></tr>`}</tbody></table></div></div>`;
+    return `<div class="space-y-4"><p class="text-[11px] text-[#A5AFBF]">Append-only server records. They contain event names, times and card ids only, never card data.</p>${tbl('Card Vault events', a.card.map((r) => row(r.at, r.event, [r.card_id ? r.card_id.slice(0, 8) : '', r.detail].filter(Boolean).join(' · '))).join(''))}${tbl('Account security events', a.account.map((r) => row(r.at, r.event, '')).join(''))}</div>`;
+  }
+  async loadAudit() { this.s.auditLoading = true; const r = await this.api('/api/cards/audit'); this.s.auditLoading = false; if (r.ok) { this.s.audit = r.d; this.render(); } }
+  settings() {
+    const rows = [['Encryption', 'AES-256-GCM, authenticated, random 96-bit IV per encryption'], ['Key derivation', `PBKDF2-SHA-256 (${ITER.toLocaleString()} iterations) + HKDF, separate salt from file encryption`], ['Per-card keys', 'A fresh random key wraps every save'], ['Auto-lock', '10 minutes idle (page) and 10 minutes (server)'], ['CVV/CVC', 'Never requested, encrypted or stored'], ['Export / cloud backup', 'Not available in this version']];
+    return `<div class="space-y-4 max-w-3xl"><div class="${PANEL} space-y-2"><h3 class="text-xs font-semibold text-[#F1F3F7]">Card Vault Settings</h3>${rows.map(([a, b]) => `<div class="p-2 rounded-lg bg-[#1C2230] border border-[#343E50] text-xs flex items-start justify-between gap-3"><span class="font-medium text-[#F1F3F7] shrink-0">${a}</span><span class="text-[#A5AFBF] text-right">${esc(b)}</span></div>`).join('')}</div></div>`;
+  }
+
+  // ---------- modals ----------
+  modals() { return `${this.wiz.open ? this.wizardModal() : ''}${this.modal === 'details' ? this.detailsModal() : ''}${this.modal === 'bio' ? this.bioModal() : ''}${this.modal === 'recovery' ? this.recoveryModal() : ''}${this.verify ? this.verifyModal() : ''}`; }
+  shell(title, sub, inner, closeAct, wide = 'max-w-lg') { return `<div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"><div class="w-full ${wide} bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl overflow-hidden my-auto animate-fadeIn flex flex-col max-h-[92vh]"><div class="px-5 py-4 border-b border-[#343E50] flex items-center justify-between shrink-0"><div><div class="text-[10px] font-mono text-[#3985FF] uppercase">${esc(sub)}</div><h2 class="text-sm font-bold text-[#F1F3F7]">${esc(title)}</h2></div><button data-act="${closeAct}" class="p-1.5 rounded-lg text-[#A5AFBF] hover:text-[#F1F3F7]">${ICONS.close}</button></div><div class="p-5 overflow-y-auto space-y-4 flex-1">${inner}</div></div></div>`; }
+  verifyModal() {
+    const v = this.verify, pk = this.s.status?.passkeys > 0, what = { reveal: 'reveal this card', modify: 'save changes to this card', delete: 'delete this card' }[v.purpose];
+    return `<div class="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-3"><div class="w-full max-w-md bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl p-5 space-y-4 animate-fadeIn text-center"><div class="w-12 h-12 mx-auto rounded-full bg-[#3985FF]/10 border border-[#3985FF]/30 flex items-center justify-center text-[#3985FF]">${ICONS.shield}</div>
+      <div class="space-y-1"><h3 class="text-sm font-bold text-white">Verify it's you</h3><p class="text-xs text-[#A5AFBF]">To ${esc(what)}, the server needs a fresh verification. It authorizes one action for about 60 seconds.</p></div>
+      <input id="vm-secret" type="password" autocomplete="off" placeholder="Account secret code" class="${IN} text-left"><div id="vm-msg" class="text-[11px] text-[#ED727C] min-h-[1rem]"></div>
+      <div class="space-y-2"><button data-act="vm-secret" class="${BTN} w-full">Verify with secret code</button>${pk ? `<button data-act="vm-passkey" class="${BTN2} w-full">Verify with device passkey</button>` : ''}<button data-act="vm-cancel" class="w-full py-1.5 text-xs text-[#A5AFBF] hover:text-white">Cancel</button></div></div></div>`;
+  }
+  detailsModal() {
+    const c = this.s.cards.find((x) => x.id === this.s.activeId); if (!c) return '';
+    const r = this.s.revealed && this.s.revealed.id === c.id ? this.s.revealed : null, row = (a, b) => `<div class="p-2.5 flex items-center justify-between gap-3"><span class="text-[#A5AFBF]">${a}</span><span class="text-white text-right break-all">${b}</span></div>`;
+    const grp = (n) => esc(String(n).replace(/\D/g, '').length >= 12 ? String(n).replace(/\D/g, '').replace(/(.{4})/g, '$1 ').trim() : n);
+    return this.shell(c.nickname || 'Card', 'Card Details', `<div class="max-w-sm mx-auto w-full">${this.tile(c)}</div>
+      <div class="rounded-xl bg-[#242B39] border border-[#343E50] divide-y divide-[#343E50] text-xs">${row('Type', esc(c.typeName))}${row('Cardholder', esc(c.cardholderName || '—'))}${row('Number', r ? `<span class="font-mono">${grp(r.cardNumber)}</span>` : `<span class="font-mono">•••• ${esc(c.last4)}</span>`)}${row('Expires', r ? `<span class="font-mono">${r.expiryMonth && r.expiryYear ? esc(r.expiryMonth + '/' + r.expiryYear) : '—'}</span>` : 'Hidden')}${row('Category', esc(c.category || '—'))}${row('Tags', esc((c.tags || []).join(', ') || '—'))}${r && r.notes ? row('Notes', esc(r.notes)) : ''}${row('Status', c.archivedAt ? 'Archived' : 'Active')}</div>
+      ${r ? `<p class="text-[10px] text-[#A5AFBF]">Hides automatically after 30 seconds. This timer is a convenience; access is enforced by the server.</p>` : ''}
+      ${c.corrupt ? `<div class="p-3 rounded-xl bg-[#ED727C]/10 border border-[#ED727C]/30 text-[#ED727C] text-xs">This card failed its integrity check (wrong key or tampered data). It cannot be revealed.</div>` : ''}
+      <div class="space-y-2">${c.corrupt ? '' : `<button data-act="${r ? 'hide' : 'reveal'}" data-id="${esc(c.id)}" class="${BTN} w-full py-2 flex items-center justify-center gap-1.5">${ICONS.eye}<span>${r ? 'Hide details' : 'Reveal sensitive details'}</span></button>`}
+        <div class="grid grid-cols-2 gap-2">${c.corrupt ? '' : `<button data-act="edit" data-id="${esc(c.id)}" class="${BTN2} flex items-center justify-center gap-1.5">${ICONS.edit}<span>Edit</span></button>`}<button data-act="${c.archivedAt ? 'restore' : 'archive'}" data-id="${esc(c.id)}" class="${BTN2} flex items-center justify-center gap-1.5">${ICONS.archive}<span>${c.archivedAt ? 'Restore' : 'Archive'}</span></button><button data-act="delete" data-id="${esc(c.id)}" class="py-2 rounded-xl text-xs font-medium border border-[#ED727C]/40 text-[#ED727C] hover:bg-[#ED727C]/10 flex items-center justify-center gap-1.5">${ICONS.trash}<span>Delete</span></button><button data-act="close-modal" class="${BTN2}">Close</button></div></div>`, 'close-modal');
+  }
+  bioModal() {
+    return this.shell('Register a device passkey', 'Passkey', `<p class="text-xs text-[#A5AFBF]">A passkey lets your device (fingerprint, face, or its PIN/pattern, whichever the device allows) verify card access. The browser cannot tell which one is used, so this is device authentication, not “biometric-only”.</p>
+      <div class="p-3 rounded-xl bg-[#F2AD45]/10 border border-[#F2AD45]/30 text-[#F2AD45] text-[11px]">Important: once any passkey is registered, your normal sign-in also requires it. Keep access to the device.</div>
+      <input id="bio-secret" type="password" autocomplete="off" placeholder="Account secret code" class="${IN}"><div id="bio-msg" class="text-[11px] text-[#ED727C] min-h-[1rem]"></div><button data-act="bio-add" class="${BTN} w-full">Register passkey</button>`, 'close-modal', 'max-w-md');
+  }
+  recoveryModal() {
+    const st = this.s.status, r = st.recovery, pk = st.passkeys > 0;
+    let inner = `<div class="p-3.5 rounded-xl bg-[#F2AD45]/10 border border-[#F2AD45]/30 text-[#F2AD45] text-[11px] space-y-1"><div class="font-semibold text-xs">What recovery does and does not do</div><p>It lifts a Card Vault lock after a 48-hour wait, then revokes all sessions. It <b>cannot</b> recover your Card Vault passphrase or decrypt cards. Optionally it can reset the vault (deletes all cards) so you can start over.</p></div>`;
+    if (r.state === 'waiting') inner += `<div class="${PANEL} text-xs space-y-1"><div class="flex justify-between"><span class="text-[#A5AFBF]">Ready at (server time)</span><span class="text-white">${esc(fmtT(r.readyAt))}</span></div><div class="flex justify-between"><span class="text-[#A5AFBF]">Time left</span><span id="rec-timer" class="font-mono text-white">${this.countdown()}</span></div></div><button data-act="rec-cancel" class="${BTN2} w-full">Cancel recovery</button>`;
+    else if (r.state === 'ready') inner += `<input id="rec-secret" type="password" autocomplete="off" placeholder="Account secret code" class="${IN}">${pk ? '<p class="text-[11px] text-[#A5AFBF]">Your device passkey will also be requested.</p>' : ''}<label class="flex items-center gap-2 text-xs text-white"><input type="checkbox" id="rec-reset" class="w-4 h-4 rounded"> Also reset the Card Vault (permanently deletes all cards)</label><button data-act="rec-complete" class="${BTN} w-full">Complete recovery and sign out everywhere</button><button data-act="rec-cancel" class="${BTN2} w-full">Cancel recovery</button>`;
+    else inner += `<input id="rec-secret" type="password" autocomplete="off" placeholder="Account secret code" class="${IN}"><button data-act="rec-start" class="${BTN} w-full">Start 48-hour recovery</button><p class="text-[10px] text-[#A5AFBF]">You will get an email, and you can cancel any time during the wait.</p>`;
+    return this.shell('48-hour Recovery', 'Recovery', `${inner}<div id="rec-msg" class="text-[11px] text-[#ED727C] min-h-[1rem]"></div>`, 'close-modal', 'max-w-md');
+  }
+
+  // ---------- add / edit wizard ----------
+  wizardModal() {
+    const w = this.wiz, f = w.f, type = CARD_TYPES.find((t) => t.id === w.typeId) || CARD_TYPES[0], banking = type.formType === 'banking', yr = new Date().getFullYear();
+    const step = w.step, steps = { 1: this.wiz1(), 2: this.wiz2(type, banking, yr), 3: this.wiz3(), 4: this.wiz4() };
+    return `<div class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"><div class="w-full max-w-2xl bg-[#1C2230] border border-[#343E50] rounded-2xl shadow-2xl overflow-hidden my-auto animate-fadeIn flex flex-col max-h-[90vh]">
+      <div class="px-5 py-4 border-b border-[#343E50] flex items-center justify-between shrink-0"><div><div class="text-[11px] font-mono text-[#3985FF] uppercase tracking-wider">${w.editId ? 'Edit card · ' : ''}Step ${step} of 4</div><h2 class="text-sm font-bold text-[#F1F3F7]">${['', 'Select Card Type', `Card Information (${esc(type.name)})`, 'Organization & Tags', 'Appearance & Live Preview'][step]}</h2></div><button data-act="wiz-close" class="p-1.5 rounded-lg text-[#A5AFBF] hover:text-[#F1F3F7] hover:bg-[#242B39]">${ICONS.close}</button></div>
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">${steps[step]}</div>
+      <div class="px-5 py-3 border-t border-[#343E50] bg-[#171B25] shrink-0 space-y-2"><div id="wiz-msg" class="text-[11px] text-[#ED727C] min-h-[1rem]"></div><div class="flex items-center justify-between"><button data-act="wiz-prev" class="${BTN2} ${step === 1 || (w.editId && step === 2) ? 'invisible' : ''}">&larr; Back</button><div class="flex items-center gap-1">${[1, 2, 3, 4].map((s) => `<span class="w-2 h-2 rounded-full ${s === step ? 'bg-[#3985FF]' : 'bg-[#343E50]'}"></span>`).join('')}</div><button data-act="wiz-next" class="${BTN} px-4">${step === 4 ? (w.editId ? 'Save Changes' : 'Save Card') : 'Continue &rarr;'}</button></div></div></div></div>`;
+  }
+  wiz1() {
+    return `<div class="space-y-3"><input type="text" id="wiz-type-q" placeholder="Search card types…" class="${IN} text-xs"><div class="space-y-3 max-h-[50vh] overflow-y-auto pr-1">${CARD_CATEGORIES.map((cat) => { const ts = CARD_TYPES.filter((t) => t.categoryId === cat.id); return `<div class="space-y-1.5"><div class="text-[11px] font-mono uppercase tracking-wider font-semibold" data-fg="${cat.color}">Group ${cat.group} — ${esc(cat.name)} (${ts.length})</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">${ts.map((t) => `<button data-act="wiz-type" data-id="${t.id}" class="p-2.5 rounded-xl border text-left transition-all ${this.wiz.typeId === t.id ? 'bg-[#2B3343] border-[#3985FF] ring-1 ring-[#3985FF]' : 'bg-[#242B39] border-[#343E50] hover:border-[#3985FF]/40'}"><div class="text-xs font-semibold text-white">${esc(t.name)}</div><div class="text-[10px] text-[#A5AFBF] truncate mt-0.5">${esc(t.description)}</div></button>`).join('')}</div></div>`; }).join('')}</div></div>`;
+  }
+  wiz2(type, banking, yr) {
+    const f = this.wiz.f, inp = (id, label, v, ph, extra = '') => `<div ${extra}><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">${label}</label><input type="text" id="wiz-${id}" value="${esc(v)}" placeholder="${esc(ph)}" maxlength="60" autocomplete="off" class="${IN}"></div>`;
+    const months = ['', ...Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))], years = ['', ...Array.from({ length: 17 }, (_, i) => String(yr - 1 + i))];
+    const sel = (id, opts, cur) => `<select id="wiz-${id}" class="${IN}">${opts.map((o) => `<option value="${o}" ${cur === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select>`;
+    return `<div class="space-y-3 text-xs"><div class="${PANEL} !p-3 flex items-center justify-between"><div><span class="text-[10px] font-mono text-[#3985FF] uppercase">Selected Card Type</span><div class="text-xs font-bold text-white">${esc(type.name)}</div></div><span class="px-2 py-0.5 rounded text-[10px] font-mono bg-[#1C2230] text-[#A5AFBF] border border-[#343E50]">${esc(type.formType.toUpperCase())}</span></div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('nickname', 'Card Nickname / Title', f.nickname, 'e.g. Daily spending')}${inp('bankName', banking ? 'Bank / Financial Institution' : 'Issuer / Organization', f.bankName, 'Issuer name')}${inp('cardholderName', banking ? 'Cardholder Name' : 'Member / Holder Name', f.cardholderName, 'Name as printed')}
+      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Card Network</label><select id="wiz-network" class="${IN}">${CARD_NETWORKS.map((n) => `<option value="${n.id}" ${f.network === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></div>
+      <div class="sm:col-span-2"><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">${banking ? 'Card Number' : 'Card / Member / Voucher Identifier'}</label><input type="text" id="wiz-cardNumber" value="${esc(f.cardNumber)}" inputmode="numeric" maxlength="40" autocomplete="off" placeholder="${banking ? '12–19 digits' : 'Identifier'}" class="${IN} font-mono"></div>
+      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Month${banking ? '' : ' (optional)'}</label>${sel('expiryMonth', months, f.expiryMonth)}</div><div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Year${banking ? '' : ' (optional)'}</label>${sel('expiryYear', years, f.expiryYear)}</div></div>
+      <div class="p-3 rounded-xl bg-[#20C982]/10 border border-[#20C982]/30 flex items-center gap-2.5 text-[#20C982]">${ICONS.shield}<div class="text-[11px]"><span class="font-semibold">Zero-CVV:</span> CVV/CVC is never requested or stored. Do not type it anywhere in this form.</div></div></div>`;
+  }
+  wiz3() {
+    const f = this.wiz.f;
+    return `<div class="space-y-3 text-xs"><div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Label</label><select id="wiz-category" class="${IN}">${['Personal', 'Business', 'Emergency', 'Travel', 'Subscriptions'].map((c) => `<option ${f.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Tags (comma separated, up to 10)</label><input type="text" id="wiz-tags" value="${esc(f.tags)}" maxlength="200" placeholder="e.g. Primary, Online" class="${IN}"></div>
+      <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="wiz-isFavorite" ${f.isFavorite ? 'checked' : ''} class="w-4 h-4 rounded"><span class="text-xs text-white">Add to Favorites</span></label>
+      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Encrypted Notes (optional, do not put a CVV here)</label><textarea id="wiz-notes" rows="3" maxlength="500" class="${IN}">${esc(f.notes)}</textarea></div></div>`;
+  }
+  wiz4() {
+    const f = this.wiz.f, prev = { id: 'preview', bankName: f.bankName, nickname: f.nickname, cardholderName: f.cardholderName, last4: f.cardNumber ? last4Of(f.cardNumber) : '', network: f.network, theme: f.theme, isFavorite: f.isFavorite };
+    return `<div class="space-y-4"><div class="max-w-sm mx-auto"><div class="text-[11px] font-mono text-[#A5AFBF] mb-1 text-center">Live Preview (number is masked)</div>${this.tile(prev).replace('data-act="open"', '').replace('data-act="fav"', '')}</div><div class="space-y-2"><label class="block text-[11px] font-medium text-[#A5AFBF]">Card Theme</label><div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${CARD_THEMES.map((t) => `<button data-act="wiz-theme" data-id="${t.id}" class="p-2 rounded-lg border text-left transition-all ${f.theme === t.id ? 'bg-[#2B3343] border-[#3985FF] text-white ring-1 ring-[#3985FF]' : 'bg-[#242B39] border-[#343E50] text-[#A5AFBF] hover:text-white'}"><div class="w-full h-4 rounded mb-1 bg-gradient-to-r ${t.bgClass}"></div><div class="text-[11px] font-medium truncate">${esc(t.name)}</div></button>`).join('')}</div></div></div>`;
+  }
+  collect() {
+    const f = this.wiz.f, g = (id) => this.host.querySelector('#wiz-' + id);
+    for (const k of ['nickname', 'bankName', 'cardholderName', 'network', 'cardNumber', 'expiryMonth', 'expiryYear', 'category', 'tags', 'notes']) if (g(k)) f[k] = g(k).value;
+    if (g('isFavorite')) f.isFavorite = g('isFavorite').checked;
+  }
+  validate(f, type) {
+    const raw = f.cardNumber.trim(), banking = type.formType === 'banking';
+    if (!raw) return 'Enter the card number or identifier.';
+    if (banking) { const d = raw.replace(/[\s-]/g, ''); if (!/^\d{12,19}$/.test(d)) return 'The card number must be 12–19 digits.'; if (f.network !== 'other' && !luhn(d)) return 'That card number looks wrong. Check the digits.'; if (!f.expiryMonth || !f.expiryYear) return 'Choose the expiry month and year.'; }
+    else if (!/^[\w .\/#-]{4,40}$/.test(raw)) return 'The identifier must be 4–40 characters (letters, digits, space . / # -).';
+    if (!!f.expiryMonth !== !!f.expiryYear) return 'Choose both expiry month and year, or leave both empty.';
+    return null;
+  }
+
+  // ---------- actions ----------
+  async act(a, d = {}, ev) {
+    const w = this.wiz, byId = (id) => this.s.cards.find((c) => c.id === id);
+    if (a === 'tab') { this.s.tab = d.id; this.s.q = ''; if (d.id === 'activity') this.s.audit = null; return this.render(); }
+    if (a === 'mode') { this.s.mode = d.id; return this.render(); }
+    if (a === 'close-modal') { this.modal = null; this.s.revealed = null; return this.render(); }
+    if (a === 'lock') return this.lock();
+    if (a === 'add') { this.wiz = { open: true, step: 1, typeId: 'debit', editId: null, f: blankForm() }; return this.render(); }
+    if (a === 'setup') return this.doSetup();
+    if (a === 'unlock-secret') return this.doUnlock('secret');
+    if (a === 'unlock-passkey') return this.doUnlock('passkey');
+    if (a === 'recovery') { this.modal = 'recovery'; return this.render(); }
+    if (a === 'bio') { this.modal = 'bio'; return this.render(); }
+    if (a === 'bio-add') return this.addPasskey();
+    if (a === 'rec-start' || a === 'rec-cancel' || a === 'rec-complete') return this.recoveryAction(a);
+    if (a === 'open') { this.s.activeId = d.id; this.s.revealed = null; this.modal = 'details'; return this.render(); }
+    if (a === 'hide') { this.s.revealed = null; return this.render(); }
+    if (a === 'fav') { const c = byId(d.id); if (!c) return; ev?.stopPropagation(); const r = await this.api(`/api/cards/${c.id}`, 'PATCH', { is_favorite: !c.isFavorite }); if (r.ok) { c.isFavorite = !c.isFavorite; this.render(); } return; }
+    if (a === 'archive' || a === 'restore') { const r = await this.api(`/api/cards/${d.id}`, 'PATCH', { archived: a === 'archive' }); if (r.ok) { await this.loadCards(); this.modal = null; this.toast(a === 'archive' ? 'Card archived.' : 'Card restored.'); } return; }
+    if (a === 'reveal') return this.doReveal(byId(d.id));
+    if (a === 'edit') return this.doEdit(byId(d.id));
+    if (a === 'delete') return this.doDelete(byId(d.id));
+    if (a === 'vm-cancel') { const v = this.verify; this.verify = null; this.render(); return v?.res(null); }
+    if (a === 'vm-secret' || a === 'vm-passkey') {
+      const v = this.verify; if (!v || this.busy) return; this.busy = true; this.setMsg('vm-msg', 'Verifying…');
+      const r = await this.stepup(v.purpose, v.cardId, a === 'vm-secret' ? 'secret' : 'passkey', this.val('vm-secret')); this.busy = false;
+      if (!r.ok) { this.setMsg('vm-msg', r.msg); if (/locked|cooldown|Too many/i.test(r.msg)) this.refreshStatus(); return; }
+      this.verify = null; this.render(); return v.res(r.grant);
+    }
+    if (a === 'wiz-close') { this.wiz.open = false; return this.render(); }
+    if (a === 'wiz-type') { w.typeId = d.id; const t = CARD_TYPES.find((x) => x.id === d.id); if (t?.defaultNetwork) w.f.network = t.defaultNetwork; return this.render(); }
+    if (a === 'wiz-theme') { this.collect(); w.f.theme = d.id; return this.render(); }
+    if (a === 'wiz-prev') { this.collect(); w.step = Math.max(w.editId ? 2 : 1, w.step - 1); return this.render(); }
+    if (a === 'wiz-next') {
+      this.collect(); const type = CARD_TYPES.find((t) => t.id === w.typeId);
+      if (w.step === 2) { const e = this.validate(w.f, type); if (e) return this.setMsg('wiz-msg', e); }
+      if (w.step < 4) { w.step++; return this.render(); }
+      return this.saveWizard(type);
+    }
+  }
+  async doSetup() {
+    if (this.busy) return; const p1 = this.val('su-pass'), p2 = this.val('su-pass2'), sec = this.val('su-secret');
+    if (p1.length < 14) return this.setMsg('su-msg', 'Use a passphrase of at least 14 characters.');
+    if (p1 !== p2) return this.setMsg('su-msg', 'The passphrases do not match.');
+    if (!sec) return this.setMsg('su-msg', 'Enter your account secret code.');
+    this.busy = true; this.setMsg('su-msg', 'Deriving key… (a few seconds)');
+    try {
+      const salt = randomSalt(), kek = await deriveKek(p1, salt), verify = await makeVerifier(kek);
+      const r = await this.api('/api/cards/setup', 'POST', { salt, verify, secret: sec });
+      if (!r.ok) return this.setMsg('su-msg', r.d.message || 'Setup failed.');
+      this.kek = kek; this.touch(); await this.refreshStatus();
+    } finally { this.busy = false; }
+  }
+  async doUnlock(method) {
+    if (this.busy) return; const st = this.s.status, pass = this.val('lk-pass');
+    if (!pass) return this.setMsg('lk-msg', 'Enter your Card Vault passphrase.');
+    this.busy = true; this.setMsg('lk-msg', 'Checking…');
+    try {
+      const kek = await deriveKek(pass, st.kdf.salt, st.kdf.iter);
+      if (!(await checkVerifier(kek, st.kdf.verify))) return this.setMsg('lk-msg', 'Wrong Card Vault passphrase.');
+      if (!st.unlocked) { const r = await this.stepup('unlock', null, method, this.val('lk-secret')); if (!r.ok) { this.setMsg('lk-msg', r.msg); this.refreshStatus(); return; } }
+      this.kek = kek; this.touch(); await this.refreshStatus();
+    } catch { this.setMsg('lk-msg', 'Could not unlock. Try again.'); } finally { this.busy = false; }
+  }
+  async fetchSecret(c) {
+    const g = await this.ask('reveal', c.id); if (!g) return null;
+    const r = await this.api(`/api/cards/${c.id}/reveal`, 'POST', { grant: g });
+    if (!r.ok) { this.toast(r.d.message || 'Reveal was denied.', true); return null; }
+    try { return await decryptSecret(this.kek, c.id, c.wrappedDek, r.d.secret_blob); } catch { this.toast('The card failed its integrity check.', true); return null; }
+  }
+  async doReveal(c) {
+    if (!c) return; const s = await this.fetchSecret(c); if (!s) return;
+    this.s.revealed = { id: c.id, ...s }; this.render();
+    clearTimeout(this.revT); this.revT = setTimeout(() => { this.s.revealed = null; this.render(); }, 30000);
+  }
+  async doEdit(c) {
+    if (!c) return; const s = await this.fetchSecret(c); if (!s) return;
+    this.wiz = { open: true, step: 2, typeId: c.typeId, editId: c.id, f: { nickname: c.nickname || '', cardholderName: c.cardholderName || '', bankName: c.bankName || '', network: c.network, cardNumber: s.cardNumber || '', expiryMonth: s.expiryMonth || '', expiryYear: s.expiryYear || '', category: c.category || 'Personal', tags: (c.tags || []).join(', '), isFavorite: c.isFavorite, theme: c.theme, notes: s.notes || '' } };
+    this.modal = null; this.render();
+  }
+  async doDelete(c) {
+    if (!c || !window.confirm('Delete this card permanently? This cannot be undone.')) return;
+    const g = await this.ask('delete', c.id); if (!g) return;
+    const r = await this.api(`/api/cards/${c.id}`, 'DELETE', { grant: g });
+    if (!r.ok) return this.toast(r.d.message || 'Delete failed.', true);
+    await this.loadCards(); this.modal = null; this.s.revealed = null; this.toast('Card deleted.');
+  }
+  async saveWizard(type) {
+    if (this.busy) return; const w = this.wiz, f = w.f, id = w.editId || crypto.randomUUID();
+    let grant = null;
+    if (w.editId) { grant = await this.ask('modify', id); if (!grant) return; }
+    this.busy = true; this.setMsg('wiz-msg', 'Encrypting and saving…');
+    try {
+      const banking = type.formType === 'banking', num = banking ? f.cardNumber.replace(/[\s-]/g, '') : f.cardNumber.trim();
+      const tags = f.tags.split(',').map((t) => t.trim().slice(0, 24)).filter(Boolean).slice(0, 10);
+      const preview = { nickname: (f.nickname.trim() || type.name).slice(0, 60), bankName: f.bankName.trim().slice(0, 60), cardholderName: f.cardholderName.trim().slice(0, 60), last4: last4Of(num), category: f.category, tags };
+      const secret = { cardNumber: num, expiryMonth: f.expiryMonth, expiryYear: f.expiryYear, notes: f.notes.slice(0, 500) };
+      const enc = await encryptCard(this.kek, id, preview, secret);
+      const payload = { network: f.network, theme: f.theme, is_favorite: !!f.isFavorite, preview: enc.preview, secret: enc.secret, wrapped_dek: enc.wrapped_dek };
+      const r = w.editId ? await this.api(`/api/cards/${id}`, 'PUT', { ...payload, grant }) : await this.api('/api/cards', 'POST', { ...payload, id, type_id: type.id });
+      if (!r.ok) return this.setMsg('wiz-msg', r.d.message || 'Could not save the card.');
+      await this.loadCards(); this.wiz.open = false; this.s.tab = this.s.tab === 'dashboard' ? 'dashboard' : 'all'; this.toast(w.editId ? 'Card updated (encrypted).' : 'Card saved (encrypted).');
+    } catch { this.setMsg('wiz-msg', 'Encryption failed. Nothing was saved.'); } finally { this.busy = false; }
+  }
+  async addPasskey() {
+    const secret = this.val('bio-secret'); if (!secret) return this.setMsg('bio-msg', 'Enter your account secret code.');
+    const o = await this.api('/api/passkey/register/options', 'POST', { secret }); if (!o.ok) return this.setMsg('bio-msg', o.d.message || 'Could not start passkey setup.');
+    let cred; try { cred = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(o.d) }); } catch { return this.setMsg('bio-msg', 'Passkey creation was cancelled or is not supported here.'); }
+    const v = await this.api('/api/passkey/register/verify', 'POST', cred.toJSON()); if (!v.ok) return this.setMsg('bio-msg', v.d.message || 'The passkey could not be verified.');
+    this.modal = null; await this.refreshStatus(); this.toast('Passkey registered. Sign-in now also requires it.');
+  }
+  async recoveryAction(a) {
+    if (this.busy) return; this.busy = true;
+    try {
+      if (a === 'rec-start') { const r = await this.api('/api/cards/recovery/start', 'POST', { secret: this.val('rec-secret') }); if (!r.ok) return this.setMsg('rec-msg', r.d.message || 'Could not start recovery.'); await this.refreshStatus(); return; }
+      if (a === 'rec-cancel') { await this.api('/api/cards/recovery/cancel', 'POST', {}); await this.refreshStatus(); return; }
+      const body = { secret: this.val('rec-secret'), confirm: true, reset: !!this.host.querySelector('#rec-reset')?.checked };
+      if (this.s.status.passkeys > 0) { const o = await this.api('/api/cards/passkey/options', 'POST', {}); try { const c = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(o.d.options) }); body.cid = o.d.cid; body.response = c.toJSON(); } catch { return this.setMsg('rec-msg', 'Passkey verification was cancelled.'); } }
+      const r = await this.api('/api/cards/recovery/complete', 'POST', body); if (!r.ok) return this.setMsg('rec-msg', r.d.message || 'Recovery could not be completed.');
+      this.kek = null; location.href = '/';
+    } finally { this.busy = false; }
   }
 }
 
-/**
- * Entry point to initialize Card Vault
- */
 export function initCardVault(hostElement) {
-  const controller = new CardVaultController(hostElement);
-  controller.render();
-  return controller;
+  const c = new CardVaultController(hostElement);
+  c.init();
+  return c;
 }
