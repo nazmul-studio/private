@@ -21,3 +21,11 @@ R2_SECRET_ACCESS_KEY=your-r2-secret-access-key
 # Optional: random string used as the key when hashing IP addresses in the login history and rate limiter.
 # If unset, SETUP_TOKEN is used. Changing it only changes how new log entries are hashed.
 AUDIT_SALT=any-long-random-string
+
+# NextDNS Control Center (two independent accounts). See docs/NEXTDNS.md.
+# API keys are secrets. Profile IDs are identifiers (4-16 letters/digits); set them as vars or secrets in the dashboard.
+# Without a pair, that router shows "not configured" and the rest of the site is unaffected.
+NEXTDNS_API_KEY_R1=your-nextdns-api-key-router-01
+NEXTDNS_PROFILE_R1=abc123
+NEXTDNS_API_KEY_R2=your-nextdns-api-key-router-02
+NEXTDNS_PROFILE_R2=def456
