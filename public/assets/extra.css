@@ -10,3 +10,7 @@
 .pv-tint-warn{background:rgba(242,173,69,.1);border:1px solid rgba(242,173,69,.3);color:#F2AD45}
 .pv-tint-bad{background:rgba(237,114,124,.1);border:1px solid rgba(237,114,124,.3);color:#ED727C}
 .pv-tint-ok{background:rgba(32,201,130,.1);border:1px solid rgba(32,201,130,.3);color:#20C982}
+.pv-bulk{width:100%;min-height:6rem;max-height:14rem;resize:vertical;padding:.5rem .625rem;border-radius:.5rem;background:#171B25;border:1px solid #343E50;color:#fff;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.pv-bulk:focus{outline:0;border-color:#3985FF}
+.pv-bulk::placeholder{color:rgba(165,175,191,.6)}
+button[data-a]:disabled{opacity:.5;cursor:wait}
