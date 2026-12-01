@@ -4,6 +4,9 @@
  * Two fully independent NextDNS accounts (Router 01 / Router 02). Every request goes to /api/dns/<router>/..., which uses that router's own
  * API key and configuration id stored as Worker secrets. No API key is ever requested, shown, or held in the browser.
  * Only features that exist in the official NextDNS API are wired. Nothing is simulated: if data is missing, the panel says why.
+ *
+ * NOTE: app.js has a page-wide click handler for [data-sel], [data-act], [data-open], [data-del], [data-add], [data-fav] ... and the file
+ * selection bar owns the ids #sel-bar, #sel-count, #sel-del. Nothing in this file may reuse those names (use data-a / data-dsel / dns-sel-*).
  */
 import { DNS_MODULES, SECURITY_CONTROLS_CATALOG, APPS_CATALOG } from './contracts.js';
 import { extractDomains, rootDomain, MAX_BULK } from './domains.js';
@@ -49,8 +52,8 @@ class Dns {
     // Selection checkboxes are updated in place (no re-render), so the list keeps its scroll position while you tick many rows.
     host.addEventListener('change', (e) => {
       const t = e.target, sel = this.s.sel;
-      if (t.dataset?.sel === 'one') { if (t.checked) sel.add(t.dataset.id); else sel.delete(t.dataset.id); this.syncSel(); }
-      else if (t.id === 'sel-all') { this.host.querySelectorAll('input[data-sel="one"]').forEach((b) => { b.checked = t.checked; if (t.checked) sel.add(b.dataset.id); else sel.delete(b.dataset.id); }); this.syncSel(); }
+      if (t.dataset?.dsel === 'one') { if (t.checked) sel.add(t.dataset.id); else sel.delete(t.dataset.id); this.syncSel(); }
+      else if (t.id === 'dns-sel-all') { this.host.querySelectorAll('input[data-dsel="one"]').forEach((b) => { b.checked = t.checked; if (t.checked) sel.add(b.dataset.id); else sel.delete(b.dataset.id); }); this.syncSel(); }
     });
   }
   async init() {
@@ -185,7 +188,7 @@ class Dns {
   }
   // Keeps the "Select all" box and the "Delete selected" button in step with the selection without re-rendering the list.
   syncSel() {
-    const k = this.s.sel.size, boxes = this.host.querySelectorAll('input[data-sel="one"]'), all = this.host.querySelector('#sel-all'), del = this.host.querySelector('#sel-del');
+    const k = this.s.sel.size, boxes = this.host.querySelectorAll('input[data-dsel="one"]'), all = this.host.querySelector('#dns-sel-all'), del = this.host.querySelector('#dns-sel-del');
     if (del) { del.disabled = !k || this.s.bulk.busy; del.textContent = `Delete selected (${k})`; }
     if (all) { all.checked = boxes.length > 0 && k === boxes.length; all.indeterminate = k > 0 && k < boxes.length; }
   }
@@ -195,8 +198,8 @@ class Dns {
     return `<div class="space-y-3">${this.head(deny ? 'Denylist' : 'Allowlist', `${deny ? 'Blocks' : 'Always allows'} each domain and all its subdomains · ${items.length} / 5,000`, `<div class="flex items-center gap-1.5"><input id="dom" data-enter="dom-add" data-kind="${kind}" class="${IN}" placeholder="example.com or a TLD" maxlength="253"><button data-a="dom-add" data-kind="${kind}" class="${BTN}">${deny ? 'Block' : 'Allow'}</button></div>`)}
       <div class="${PANEL} space-y-2"><div class="text-xs font-semibold text-white">Add many at once</div><p class="text-[11px] text-[#A5AFBF]">Paste a list, links or any text. Domain names are picked out automatically (links are reduced to their domain, <span class="font-mono">www.</span> and <span class="font-mono">*.</span> are removed). Duplicates and domains already in the list are skipped. Up to ${MAX_BULK} per paste.</p><textarea id="dom-bulk" class="pv-bulk" placeholder="terabox.com&#10;https://www.example.com/page&#10;*.another-site.net" maxlength="30000" spellcheck="false" autocomplete="off">${esc(this.s.bulk.text)}</textarea><div class="flex items-center justify-between gap-2"><span id="dom-bulk-count" class="text-[11px] font-mono text-[#A5AFBF]">${esc(this.bulkSummary())}</span><button data-a="dom-bulk" data-kind="${kind}" class="${BTN}" ${busy ? 'disabled' : ''}>${deny ? 'Block all' : 'Allow all'}</button></div></div>
       ${items.length ? `<div class="${PANEL} space-y-1.5"><input id="dom-q" data-enter="dom-filter" class="${IN} w-full" placeholder="Filter (press Enter)" value="${esc(this.s.q || '')}">
-        <div class="flex items-center justify-between gap-2 py-1"><label class="flex items-center gap-2 text-[11px] text-[#A5AFBF] cursor-pointer"><input type="checkbox" id="sel-all" class="w-4 h-4 rounded" ${shown.length ? '' : 'disabled'}><span>Select all shown (${shown.length})</span></label><button id="sel-del" data-a="dom-del-sel" data-kind="${kind}" class="${BTN2}" ${sel.size && !busy ? '' : 'disabled'}>Delete selected (${sel.size})</button></div>
-        <div class="pv-scroll space-y-1">${shown.map((x) => `<div class="flex items-center justify-between gap-2 text-xs p-2 rounded-lg bg-[#171B25] border border-[#343E50]"><label class="flex items-center gap-2 min-w-0 cursor-pointer"><input type="checkbox" data-sel="one" data-id="${esc(x.id)}" class="w-4 h-4 shrink-0 rounded" ${sel.has(x.id) ? 'checked' : ''}><span class="font-mono truncate ${x.active ? 'text-white' : 'text-[#A5AFBF] line-through'}">${esc(x.id)}</span></label><div class="flex items-center gap-2">${this.sw(!!x.active, 'dom-tg', x.id, `data-kind="${kind}"`)}<button data-a="dom-del" data-kind="${kind}" data-id="${esc(x.id)}" class="${BTN2}">Delete</button></div></div>`).join('')}</div></div>` : this.empty(deny ? 'No blocked domains' : 'No allowed domains', 'Entries you add are stored in your NextDNS profile.')}<p class="text-[10px] text-[#A5AFBF]">Lowercase ASCII only, no wildcard or leading dot. Use Punycode (xn--) for international names.</p></div>`;
+        <div class="flex items-center justify-between gap-2 py-1"><label class="flex items-center gap-2 text-[11px] text-[#A5AFBF] cursor-pointer"><input type="checkbox" id="dns-sel-all" class="w-4 h-4 rounded" ${shown.length ? '' : 'disabled'}><span>Select all shown (${shown.length})</span></label><button id="dns-sel-del" data-a="dom-del-sel" data-kind="${kind}" class="${BTN2}" ${sel.size && !busy ? '' : 'disabled'}>Delete selected (${sel.size})</button></div>
+        <div class="pv-scroll space-y-1">${shown.map((x) => `<div class="flex items-center justify-between gap-2 text-xs p-2 rounded-lg bg-[#171B25] border border-[#343E50]"><label class="flex items-center gap-2 min-w-0 cursor-pointer"><input type="checkbox" data-dsel="one" data-id="${esc(x.id)}" class="w-4 h-4 shrink-0 rounded" ${sel.has(x.id) ? 'checked' : ''}><span class="font-mono truncate ${x.active ? 'text-white' : 'text-[#A5AFBF] line-through'}">${esc(x.id)}</span></label><div class="flex items-center gap-2">${this.sw(!!x.active, 'dom-tg', x.id, `data-kind="${kind}"`)}<button data-a="dom-del" data-kind="${kind}" data-id="${esc(x.id)}" class="${BTN2}">Delete</button></div></div>`).join('')}</div></div>` : this.empty(deny ? 'No blocked domains' : 'No allowed domains', 'Entries you add are stored in your NextDNS profile.')}<p class="text-[10px] text-[#A5AFBF]">Lowercase ASCII only, no wildcard or leading dot. Use Punycode (xn--) for international names.</p></div>`;
   }
   top(title, rows, label, key) { return `<div class="${PANEL} space-y-1.5"><div class="text-xs font-semibold text-white">${title}</div>${rows?.length ? rows.map((r) => `<div class="flex justify-between gap-2 text-[11px]"><span class="font-mono text-[#F1F3F7] truncate">${esc(label(r))}</span><span class="font-mono text-[#A5AFBF]">${n(r.queries)}</span></div>`).join('') : '<div class="text-[11px] text-[#A5AFBF]">No data in this range.</div>'}</div>`; }
   analytics(slot) {
