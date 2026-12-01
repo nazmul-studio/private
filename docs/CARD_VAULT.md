@@ -2,16 +2,16 @@
 
 ## Architecture
 - `src/cards.ts` (API) is mounted from `src/entry.ts`. entry.ts first asks the main Worker (`/api/auth/me`) to validate the session (idle/absolute expiry, lockdown, maintenance hold), then checks Origin and the `X-CSRF` token on every non-GET request.
-- The server only ever stores ciphertext. Card number, expiry, notes, cardholder name, bank, nickname, last 4 and tags are inside AES-256-GCM blobs created in the browser.
+- The server only ever stores ciphertext. Card number, expiry, optional CVV/CVC, notes, cardholder name, bank, nickname, last 4 and tags are inside AES-256-GCM blobs created in the browser.
 - Plaintext server-side columns: card type id, group (derived server-side from the type), network, theme, favorite flag, archived time, timestamps.
-- No CVV/CVC anywhere: no column, field, blob or UI input. The notes field warns not to hold one.
+- **CVV/CVC is optional** (banking card types only). It lives inside the encrypted `secret` blob (`{cardNumber, expiryMonth, expiryYear, cvv, notes}`), so it needs no column, no server change and is delivered only against a single-use reveal grant. The `preview` blob only holds a yes/no flag (`hasCvv`) so the UI can show a "CVV / CVC: Hidden" row. It is never searchable and never logged. Cards saved before this change simply have no `cvv` and keep working. Trade-off: a stored CVV next to the full number lets anyone who opens the vault use the card, so the Card Vault passphrase must stay strong and private.
 
 ## Encryption format (version `PVC1`)
 `base64url( "PVC1" | IV(12 random bytes) | AES-GCM ciphertext+tag(16) )`
 - **KEK**: PBKDF2-SHA-256, 600,000 iterations, random 16-byte salt stored in `card_vault_config` -> 256 bits -> HKDF-SHA-256 (salt `private-vault/card-vault/v1`, info `card-kek`) -> non-extractable AES-GCM key. File E2EE (`e2ee.js`) is untouched and uses a different salt and derivation, so the keys are independent (the UI also asks for a separate Card Vault passphrase).
 - **DEK**: a new random 256-bit key for every save, wrapped with the KEK (`wrapped_dek`). Because the DEK changes on every encryption, a (key, IV) pair is never reused.
 - **AAD** binds each blob to its role and card id: `PVC1|preview|<id>`, `PVC1|secret|<id>`, `PVC1|dek|<id>`, `PVC1|verify|0`. Moving a blob to another row or part fails authentication.
-- `preview` (nickname, bank, holder, last4, label, tags) is delivered after unlock. `secret` (number, expiry, notes) is delivered only against a single-use reveal grant.
+- `preview` (nickname, bank, holder, last4, label, tags, hasCvv) is delivered after unlock. `secret` (number, expiry, CVV, notes) is delivered only against a single-use reveal grant.
 
 ## Authorization model
 1. **Unlock** (`POST /api/cards/stepup`, purpose `unlock`): secret code or device passkey. Creates a server-side unlock bound to this session for 10 minutes. The Card Vault passphrase is checked locally and never sent.
