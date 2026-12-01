@@ -4,7 +4,8 @@
  * - Cards are encrypted in this browser (AES-256-GCM, envelope keys, see cardcrypto.js) BEFORE they are sent.
  * - Nothing sensitive is kept in sessionStorage/localStorage. The key lives only in memory and is dropped on lock/reload.
  * - Unlock, reveal, edit and delete are authorized by the server (secret code or passkey, short-lived single-use grants).
- * - CVV/CVC is never requested, encrypted or stored.
+ * - CVV/CVC is optional. If you add it, it is sealed in the same encrypted "secret" blob as the card number (never sent or stored in plaintext)
+ *   and is shown only after the same server-authorized reveal. The preview blob only records a yes/no flag (hasCvv).
  * - Every dynamic value is HTML-escaped; no inline styles or handlers (the site CSP forbids them).
  */
 import { CARD_CATEGORIES, CARD_TYPES, CARD_NETWORKS, CARD_THEMES } from './contracts.js';
@@ -45,7 +46,7 @@ const EVENTS = { card_vault_setup: 'Card Vault encryption set up', vault_unlocke
 const luhn = (d) => { let s = 0, alt = false; for (let i = d.length - 1; i >= 0; i--) { let n = +d[i]; if (alt) { n *= 2; if (n > 9) n -= 9; } s += n; alt = !alt; } return s % 10 === 0; };
 const fmtT = (t) => new Date(t).toLocaleString();
 const last4Of = (v) => { const d = String(v).replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : String(v).replace(/\W/g, '').slice(-4); };
-const blankForm = () => ({ nickname: '', cardholderName: '', bankName: '', network: 'visa', cardNumber: '', expiryMonth: '', expiryYear: '', category: 'Personal', tags: '', isFavorite: false, theme: 'obsidian', notes: '' });
+const blankForm = () => ({ nickname: '', cardholderName: '', bankName: '', network: 'visa', cardNumber: '', expiryMonth: '', expiryYear: '', cvv: '', category: 'Personal', tags: '', isFavorite: false, theme: 'obsidian', notes: '' });
 
 export class CardVaultController {
   constructor(host) {
@@ -131,7 +132,7 @@ export class CardVaultController {
           <div><div class="flex items-center gap-2 flex-wrap"><h1 class="text-sm font-semibold text-[#F1F3F7] tracking-wide">Card Vault</h1>
             <span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#3985FF]/15 text-[#3985FF] border border-[#3985FF]/30">End-to-end encrypted</span>
             ${ready ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#20C982]/15 text-[#20C982] border border-[#20C982]/30 flex items-center gap-1">${ICONS.unlock} Unlocked</span>` : v === 'locked' ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-[#ED727C]/15 text-[#ED727C] border border-[#ED727C]/30 flex items-center gap-1">${ICONS.lock} Locked</span>` : ''}</div>
-            <p class="text-[11px] text-[#A5AFBF]">Cards are encrypted in your browser. The server stores ciphertext only. CVV/CVC is never stored.</p></div></div>
+            <p class="text-[11px] text-[#A5AFBF]">Cards are encrypted in your browser. The server stores ciphertext only. CVV/CVC is optional and is encrypted the same way.</p></div></div>
         ${ready ? `<div class="flex items-center gap-2 flex-wrap"><button data-act="lock" class="${BTN2} flex items-center gap-1.5">${ICONS.lock}<span>Lock Vault</span></button><button data-act="add" class="${BTN} flex items-center gap-1.5">${ICONS.plus}<span>Add New Card</span></button></div>` : ''}
       </div>
       ${this.s.notice ? `<div class="p-3 rounded-xl border text-xs ${this.s.notice.bad ? 'bg-[#ED727C]/10 border-[#ED727C]/30 text-[#ED727C]' : 'bg-[#20C982]/10 border-[#20C982]/30 text-[#20C982]'}">${esc(this.s.notice.t)}</div>` : ''}
@@ -185,7 +186,7 @@ export class CardVaultController {
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3"><div class="md:col-span-2 ${PANEL} space-y-3"><div><h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Card Categories</h3><p class="text-[11px] text-[#A5AFBF]">${CARD_TYPES.length} card types across ${CARD_CATEGORIES.length} groups</p></div>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${CARD_CATEGORIES.map((c) => `<button data-act="tab" data-id="${c.id}" class="p-2.5 rounded-lg bg-[#1C2230] hover:bg-[#2B3343] border border-[#343E50] text-left transition-all"><div class="text-[10px] font-mono uppercase" data-fg="${c.color}">Group ${c.group}</div><div class="text-xs font-medium text-[#F1F3F7] mt-0.5 truncate">${esc(c.name)}</div></button>`).join('')}</div></div>
         <div class="${PANEL} space-y-3 flex flex-col justify-between"><div class="space-y-2"><div class="flex items-center justify-between"><h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Security Health</h3><span class="w-2 h-2 rounded-full ${st.passkeys > 0 ? 'bg-[#20C982]' : 'bg-[#F2AD45]'}"></span></div>
-          <div class="space-y-1.5 text-[11px]">${[['Encryption', 'AES-256-GCM (browser)', '#20C982'], ['Device passkey', st.passkeys > 0 ? `${st.passkeys} registered` : 'None registered', st.passkeys > 0 ? '#20C982' : '#F2AD45'], ['Failed attempts', String(st.failedAttempts), st.failedAttempts ? '#F2AD45' : '#20C982'], ['CVV storage', 'Never stored', '#20C982']].map(([a, b, c]) => `<div class="flex items-center justify-between py-1 border-b border-[#343E50]/60"><span class="text-[#A5AFBF]">${a}</span><span class="font-mono" data-fg="${c}">${esc(b)}</span></div>`).join('')}</div></div>
+          <div class="space-y-1.5 text-[11px]">${[['Encryption', 'AES-256-GCM (browser)', '#20C982'], ['Device passkey', st.passkeys > 0 ? `${st.passkeys} registered` : 'None registered', st.passkeys > 0 ? '#20C982' : '#F2AD45'], ['Failed attempts', String(st.failedAttempts), st.failedAttempts ? '#F2AD45' : '#20C982'], ['CVV storage', 'Optional, encrypted', '#20C982']].map(([a, b, c]) => `<div class="flex items-center justify-between py-1 border-b border-[#343E50]/60"><span class="text-[#A5AFBF]">${a}</span><span class="font-mono" data-fg="${c}">${esc(b)}</span></div>`).join('')}</div></div>
           <button data-act="tab" data-id="security" class="w-full py-1.5 text-center text-xs font-medium rounded-lg bg-[#1C2230] text-[#3985FF] border border-[#343E50] hover:bg-[#2B3343] transition-all">Security Center &rarr;</button></div></div>
       <div class="${PANEL} space-y-3"><div class="flex items-center justify-between"><h3 class="text-xs font-semibold text-[#F1F3F7] uppercase tracking-wider">Recently Added Cards</h3>${cards.length ? `<button data-act="tab" data-id="all" class="text-xs text-[#3985FF] hover:underline">View All (${cards.length}) &rarr;</button>` : ''}</div>
         ${cards.length ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">${cards.slice(0, 6).map((c) => this.tile(c)).join('')}</div>` : `<div class="p-8 text-center rounded-xl bg-[#1C2230]/70 border border-[#343E50]/70 space-y-3"><div class="text-sm font-semibold text-[#F1F3F7]">No cards added yet</div><p class="text-xs text-[#A5AFBF] max-w-sm mx-auto">Your Card Vault is empty. Add a card with the wizard; it is encrypted before it leaves this device.</p><button data-act="add" class="${BTN} inline-flex items-center gap-1.5">${ICONS.plus}<span>Add First Card</span></button></div>`}</div></div>`;
@@ -239,7 +240,7 @@ export class CardVaultController {
   }
   async loadAudit() { this.s.auditLoading = true; const r = await this.api('/api/cards/audit'); this.s.auditLoading = false; if (r.ok) { this.s.audit = r.d; this.render(); } }
   settings() {
-    const rows = [['Encryption', 'AES-256-GCM, authenticated, random 96-bit IV per encryption'], ['Key derivation', `PBKDF2-SHA-256 (${ITER.toLocaleString()} iterations) + HKDF, separate salt from file encryption`], ['Per-card keys', 'A fresh random key wraps every save'], ['Auto-lock', '10 minutes idle (page) and 10 minutes (server)'], ['CVV/CVC', 'Never requested, encrypted or stored'], ['Export / cloud backup', 'Not available in this version']];
+    const rows = [['Encryption', 'AES-256-GCM, authenticated, random 96-bit IV per encryption'], ['Key derivation', `PBKDF2-SHA-256 (${ITER.toLocaleString()} iterations) + HKDF, separate salt from file encryption`], ['Per-card keys', 'A fresh random key wraps every save'], ['Auto-lock', '10 minutes idle (page) and 10 minutes (server)'], ['CVV/CVC', 'Optional. Encrypted in your browser together with the card number; shown only after verification'], ['Export / cloud backup', 'Not available in this version']];
     return `<div class="space-y-4 max-w-3xl"><div class="${PANEL} space-y-2"><h3 class="text-xs font-semibold text-[#F1F3F7]">Card Vault Settings</h3>${rows.map(([a, b]) => `<div class="p-2 rounded-lg bg-[#1C2230] border border-[#343E50] text-xs flex items-start justify-between gap-3"><span class="font-medium text-[#F1F3F7] shrink-0">${a}</span><span class="text-[#A5AFBF] text-right">${esc(b)}</span></div>`).join('')}</div></div>`;
   }
 
@@ -257,8 +258,9 @@ export class CardVaultController {
     const c = this.s.cards.find((x) => x.id === this.s.activeId); if (!c) return '';
     const r = this.s.revealed && this.s.revealed.id === c.id ? this.s.revealed : null, row = (a, b) => `<div class="p-2.5 flex items-center justify-between gap-3"><span class="text-[#A5AFBF]">${a}</span><span class="text-white text-right break-all">${b}</span></div>`;
     const grp = (n) => esc(String(n).replace(/\D/g, '').length >= 12 ? String(n).replace(/\D/g, '').replace(/(.{4})/g, '$1 ').trim() : n);
+    const cvvRow = c.hasCvv || (r && r.cvv) ? row('CVV / CVC', r ? `<span class="font-mono">${esc(r.cvv || '—')}</span>` : 'Hidden') : '';
     return this.shell(c.nickname || 'Card', 'Card Details', `<div class="max-w-sm mx-auto w-full">${this.tile(c)}</div>
-      <div class="rounded-xl bg-[#242B39] border border-[#343E50] divide-y divide-[#343E50] text-xs">${row('Type', esc(c.typeName))}${row('Cardholder', esc(c.cardholderName || '—'))}${row('Number', r ? `<span class="font-mono">${grp(r.cardNumber)}</span>` : `<span class="font-mono">•••• ${esc(c.last4)}</span>`)}${row('Expires', r ? `<span class="font-mono">${r.expiryMonth && r.expiryYear ? esc(r.expiryMonth + '/' + r.expiryYear) : '—'}</span>` : 'Hidden')}${row('Category', esc(c.category || '—'))}${row('Tags', esc((c.tags || []).join(', ') || '—'))}${r && r.notes ? row('Notes', esc(r.notes)) : ''}${row('Status', c.archivedAt ? 'Archived' : 'Active')}</div>
+      <div class="rounded-xl bg-[#242B39] border border-[#343E50] divide-y divide-[#343E50] text-xs">${row('Type', esc(c.typeName))}${row('Cardholder', esc(c.cardholderName || '—'))}${row('Number', r ? `<span class="font-mono">${grp(r.cardNumber)}</span>` : `<span class="font-mono">•••• ${esc(c.last4)}</span>`)}${row('Expires', r ? `<span class="font-mono">${r.expiryMonth && r.expiryYear ? esc(r.expiryMonth + '/' + r.expiryYear) : '—'}</span>` : 'Hidden')}${cvvRow}${row('Category', esc(c.category || '—'))}${row('Tags', esc((c.tags || []).join(', ') || '—'))}${r && r.notes ? row('Notes', esc(r.notes)) : ''}${row('Status', c.archivedAt ? 'Archived' : 'Active')}</div>
       ${r ? `<p class="text-[10px] text-[#A5AFBF]">Hides automatically after 30 seconds. This timer is a convenience; access is enforced by the server.</p>` : ''}
       ${c.corrupt ? `<div class="p-3 rounded-xl bg-[#ED727C]/10 border border-[#ED727C]/30 text-[#ED727C] text-xs">This card failed its integrity check (wrong key or tampered data). It cannot be revealed.</div>` : ''}
       <div class="space-y-2">${c.corrupt ? '' : `<button data-act="${r ? 'hide' : 'reveal'}" data-id="${esc(c.id)}" class="${BTN} w-full py-2 flex items-center justify-center gap-1.5">${ICONS.eye}<span>${r ? 'Hide details' : 'Reveal sensitive details'}</span></button>`}
@@ -298,15 +300,16 @@ export class CardVaultController {
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${inp('nickname', 'Card Nickname / Title', f.nickname, 'e.g. Daily spending')}${inp('bankName', banking ? 'Bank / Financial Institution' : 'Issuer / Organization', f.bankName, 'Issuer name')}${inp('cardholderName', banking ? 'Cardholder Name' : 'Member / Holder Name', f.cardholderName, 'Name as printed')}
       <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Card Network</label><select id="wiz-network" class="${IN}">${CARD_NETWORKS.map((n) => `<option value="${n.id}" ${f.network === n.id ? 'selected' : ''}>${esc(n.name)}</option>`).join('')}</select></div>
       <div class="sm:col-span-2"><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">${banking ? 'Card Number' : 'Card / Member / Voucher Identifier'}</label><input type="text" id="wiz-cardNumber" value="${esc(f.cardNumber)}" inputmode="numeric" maxlength="40" autocomplete="off" placeholder="${banking ? '12–19 digits' : 'Identifier'}" class="${IN} font-mono"></div>
-      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Month${banking ? '' : ' (optional)'}</label>${sel('expiryMonth', months, f.expiryMonth)}</div><div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Year${banking ? '' : ' (optional)'}</label>${sel('expiryYear', years, f.expiryYear)}</div></div>
-      <div class="p-3 rounded-xl bg-[#20C982]/10 border border-[#20C982]/30 flex items-center gap-2.5 text-[#20C982]">${ICONS.shield}<div class="text-[11px]"><span class="font-semibold">Zero-CVV:</span> CVV/CVC is never requested or stored. Do not type it anywhere in this form.</div></div></div>`;
+      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Month${banking ? '' : ' (optional)'}</label>${sel('expiryMonth', months, f.expiryMonth)}</div><div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Expiry Year${banking ? '' : ' (optional)'}</label>${sel('expiryYear', years, f.expiryYear)}</div>
+      ${banking ? `<div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">CVV / CVC (optional)</label><input type="password" id="wiz-cvv" value="${esc(f.cvv)}" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="3 or 4 digits" class="${IN} font-mono"></div>` : ''}</div>
+      <div class="p-3 rounded-xl bg-[#F2AD45]/10 border border-[#F2AD45]/30 flex items-center gap-2.5 text-[#F2AD45]">${ICONS.shield}<div class="text-[11px]"><span class="font-semibold">CVV is optional.</span> If you add it, it is encrypted in this browser together with the card number and is shown only after you verify. Keeping the CVV next to the full number means anyone who gets into this vault could use the card, so protect your passphrase.</div></div></div>`;
   }
   wiz3() {
     const f = this.wiz.f;
     return `<div class="space-y-3 text-xs"><div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Label</label><select id="wiz-category" class="${IN}">${['Personal', 'Business', 'Emergency', 'Travel', 'Subscriptions'].map((c) => `<option ${f.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
       <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Tags (comma separated, up to 10)</label><input type="text" id="wiz-tags" value="${esc(f.tags)}" maxlength="200" placeholder="e.g. Primary, Online" class="${IN}"></div>
       <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="wiz-isFavorite" ${f.isFavorite ? 'checked' : ''} class="w-4 h-4 rounded"><span class="text-xs text-white">Add to Favorites</span></label>
-      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Encrypted Notes (optional, do not put a CVV here)</label><textarea id="wiz-notes" rows="3" maxlength="500" class="${IN}">${esc(f.notes)}</textarea></div></div>`;
+      <div><label class="block text-[11px] font-medium text-[#A5AFBF] mb-1">Encrypted Notes (optional)</label><textarea id="wiz-notes" rows="3" maxlength="500" class="${IN}">${esc(f.notes)}</textarea></div></div>`;
   }
   wiz4() {
     const f = this.wiz.f, prev = { id: 'preview', bankName: f.bankName, nickname: f.nickname, cardholderName: f.cardholderName, last4: f.cardNumber ? last4Of(f.cardNumber) : '', network: f.network, theme: f.theme, isFavorite: f.isFavorite };
@@ -314,13 +317,13 @@ export class CardVaultController {
   }
   collect() {
     const f = this.wiz.f, g = (id) => this.host.querySelector('#wiz-' + id);
-    for (const k of ['nickname', 'bankName', 'cardholderName', 'network', 'cardNumber', 'expiryMonth', 'expiryYear', 'category', 'tags', 'notes']) if (g(k)) f[k] = g(k).value;
+    for (const k of ['nickname', 'bankName', 'cardholderName', 'network', 'cardNumber', 'expiryMonth', 'expiryYear', 'cvv', 'category', 'tags', 'notes']) if (g(k)) f[k] = g(k).value;
     if (g('isFavorite')) f.isFavorite = g('isFavorite').checked;
   }
   validate(f, type) {
     const raw = f.cardNumber.trim(), banking = type.formType === 'banking';
     if (!raw) return 'Enter the card number or identifier.';
-    if (banking) { const d = raw.replace(/[\s-]/g, ''); if (!/^\d{12,19}$/.test(d)) return 'The card number must be 12–19 digits.'; if (f.network !== 'other' && !luhn(d)) return 'That card number looks wrong. Check the digits.'; if (!f.expiryMonth || !f.expiryYear) return 'Choose the expiry month and year.'; }
+    if (banking) { const d = raw.replace(/[\s-]/g, ''); if (!/^\d{12,19}$/.test(d)) return 'The card number must be 12–19 digits.'; if (f.network !== 'other' && !luhn(d)) return 'That card number looks wrong. Check the digits.'; if (!f.expiryMonth || !f.expiryYear) return 'Choose the expiry month and year.'; if (f.cvv.trim() && !/^\d{3,4}$/.test(f.cvv.trim())) return 'The CVV/CVC must be 3 or 4 digits (or leave it empty).'; }
     else if (!/^[\w .\/#-]{4,40}$/.test(raw)) return 'The identifier must be 4–40 characters (letters, digits, space . / # -).';
     if (!!f.expiryMonth !== !!f.expiryYear) return 'Choose both expiry month and year, or leave both empty.';
     return null;
@@ -403,7 +406,7 @@ export class CardVaultController {
   }
   async doEdit(c) {
     if (!c) return; const s = await this.fetchSecret(c); if (!s) return;
-    this.wiz = { open: true, step: 2, typeId: c.typeId, editId: c.id, f: { nickname: c.nickname || '', cardholderName: c.cardholderName || '', bankName: c.bankName || '', network: c.network, cardNumber: s.cardNumber || '', expiryMonth: s.expiryMonth || '', expiryYear: s.expiryYear || '', category: c.category || 'Personal', tags: (c.tags || []).join(', '), isFavorite: c.isFavorite, theme: c.theme, notes: s.notes || '' } };
+    this.wiz = { open: true, step: 2, typeId: c.typeId, editId: c.id, f: { nickname: c.nickname || '', cardholderName: c.cardholderName || '', bankName: c.bankName || '', network: c.network, cardNumber: s.cardNumber || '', expiryMonth: s.expiryMonth || '', expiryYear: s.expiryYear || '', cvv: s.cvv || '', category: c.category || 'Personal', tags: (c.tags || []).join(', '), isFavorite: c.isFavorite, theme: c.theme, notes: s.notes || '' } };
     this.modal = null; this.render();
   }
   async doDelete(c) {
@@ -420,9 +423,10 @@ export class CardVaultController {
     this.busy = true; this.setMsg('wiz-msg', 'Encrypting and saving…');
     try {
       const banking = type.formType === 'banking', num = banking ? f.cardNumber.replace(/[\s-]/g, '') : f.cardNumber.trim();
+      const cvv = banking ? f.cvv.trim() : '';
       const tags = f.tags.split(',').map((t) => t.trim().slice(0, 24)).filter(Boolean).slice(0, 10);
-      const preview = { nickname: (f.nickname.trim() || type.name).slice(0, 60), bankName: f.bankName.trim().slice(0, 60), cardholderName: f.cardholderName.trim().slice(0, 60), last4: last4Of(num), category: f.category, tags };
-      const secret = { cardNumber: num, expiryMonth: f.expiryMonth, expiryYear: f.expiryYear, notes: f.notes.slice(0, 500) };
+      const preview = { nickname: (f.nickname.trim() || type.name).slice(0, 60), bankName: f.bankName.trim().slice(0, 60), cardholderName: f.cardholderName.trim().slice(0, 60), last4: last4Of(num), category: f.category, tags, hasCvv: !!cvv };
+      const secret = { cardNumber: num, expiryMonth: f.expiryMonth, expiryYear: f.expiryYear, cvv, notes: f.notes.slice(0, 500) };
       const enc = await encryptCard(this.kek, id, preview, secret);
       const payload = { network: f.network, theme: f.theme, is_favorite: !!f.isFavorite, preview: enc.preview, secret: enc.secret, wrapped_dek: enc.wrapped_dek };
       const r = w.editId ? await this.api(`/api/cards/${id}`, 'PUT', { ...payload, grant }) : await this.api('/api/cards', 'POST', { ...payload, id, type_id: type.id });
