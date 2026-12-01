@@ -6,6 +6,7 @@
  * Only features that exist in the official NextDNS API are wired. Nothing is simulated: if data is missing, the panel says why.
  */
 import { DNS_MODULES, SECURITY_CONTROLS_CATALOG, APPS_CATALOG } from './contracts.js';
+import { extractDomains, rootDomain, MAX_BULK } from './domains.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ic = (d) => `<svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="${d}"/></svg>`;
@@ -40,10 +41,11 @@ const sum = (rows, key, val) => { const r = (rows || []).find((x) => x[key] === 
 class Dns {
   constructor(host) {
     this.host = host; this.csrf = ''; this.es = null;
-    this.s = { acc: 'router_01', mod: 'overview', tf: '24h', status: null, d: { router_01: {}, router_02: {} }, comb: null, loading: false, notice: null, logs: { rows: [], status: '', search: '', streaming: false } };
+    this.s = { acc: 'router_01', mod: 'overview', tf: '24h', status: null, d: { router_01: {}, router_02: {} }, comb: null, loading: false, notice: null, logs: { rows: [], status: '', search: '', streaming: false }, bulk: { text: '', busy: false } };
     if (!document.getElementById('pv-extra-css')) { const l = document.createElement('link'); l.id = 'pv-extra-css'; l.rel = 'stylesheet'; l.href = '/assets/extra.css'; document.head.appendChild(l); }
     host.addEventListener('click', (e) => { const t = e.target.closest('[data-a]'); if (t) { e.preventDefault(); this.act(t.dataset.a, t.dataset); } });
     host.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.enter) this.act(e.target.dataset.enter, e.target.dataset); });
+    host.addEventListener('input', (e) => { if (e.target.id === 'dom-bulk') { this.s.bulk.text = e.target.value; const c = this.host.querySelector('#dom-bulk-count'); if (c) c.textContent = this.bulkSummary(); } });
   }
   async init() {
     this.render();
@@ -170,9 +172,14 @@ class Dns {
     return `<div class="space-y-3">${this.head('Parental Controls', `Live settings of ${SLOT_LABEL[slot]}`)}<div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">${[['SafeSearch', 'safeSearch'], ['YouTube Restricted Mode', 'youtubeRestrictedMode'], ['Block bypass methods', 'blockBypass']].map(([l, k]) => `<div class="p-3 rounded-xl bg-[#242B39] border border-[#343E50] flex items-center justify-between gap-3"><span class="text-xs text-white">${l}</span>${this.sw(!!pc[k], 'parent', k)}</div>`).join('')}</div>${group('categories', 'Categories', pc.categories || [], DOC_CATEGORIES)}${group('services', 'Apps & services', pc.services || [], DOC_SERVICES)}
       <div class="${PANEL} space-y-1.5"><div class="text-xs font-semibold text-white">Quick add apps</div><div class="flex flex-wrap gap-1.5">${APPS_CATALOG.map((a) => `<button data-a="pc-pick" data-kind="services" data-id="${esc(a.id)}" class="pv-chip">${esc(a.name)}</button>`).join('')}</div><p class="text-[10px] text-[#A5AFBF]">Fills the app box. NextDNS checks the id; if it does not exist the error is shown.</p></div></div>`;
   }
+  bulkSummary() {
+    const r = extractDomains(this.s.bulk.text);
+    return r.domains.length ? `${r.domains.length} domain${r.domains.length > 1 ? 's' : ''} found${r.truncated ? ` (first ${MAX_BULK} only)` : ''}` : 'No domains found yet';
+  }
   list(slot, kind) {
     const items = (this.prof(slot) || {})[kind] || [], q = (this.s.q || '').toLowerCase(), shown = items.filter((x) => !q || x.id.includes(q)), deny = kind === 'denylist';
     return `<div class="space-y-3">${this.head(deny ? 'Denylist' : 'Allowlist', `${deny ? 'Blocks' : 'Always allows'} each domain and all its subdomains · ${items.length} / 5,000`, `<div class="flex items-center gap-1.5"><input id="dom" data-enter="dom-add" data-kind="${kind}" class="${IN}" placeholder="example.com or a TLD" maxlength="253"><button data-a="dom-add" data-kind="${kind}" class="${BTN}">${deny ? 'Block' : 'Allow'}</button></div>`)}
+      <div class="${PANEL} space-y-2"><div class="text-xs font-semibold text-white">Add many at once</div><p class="text-[11px] text-[#A5AFBF]">Paste a list, links or any text. Domain names are picked out automatically (links are reduced to their domain, <span class="font-mono">www.</span> and <span class="font-mono">*.</span> are removed). Duplicates and domains already in the list are skipped. Up to ${MAX_BULK} per paste.</p><textarea id="dom-bulk" class="pv-bulk" placeholder="terabox.com&#10;https://www.example.com/page&#10;*.another-site.net" maxlength="30000" spellcheck="false" autocomplete="off">${esc(this.s.bulk.text)}</textarea><div class="flex items-center justify-between gap-2"><span id="dom-bulk-count" class="text-[11px] font-mono text-[#A5AFBF]">${esc(this.bulkSummary())}</span><button data-a="dom-bulk" data-kind="${kind}" class="${BTN}" ${this.s.bulk.busy ? 'disabled' : ''}>${deny ? 'Block all' : 'Allow all'}</button></div></div>
       ${items.length ? `<div class="${PANEL} space-y-1.5"><input id="dom-q" data-enter="dom-filter" class="${IN} w-full" placeholder="Filter (press Enter)" value="${esc(this.s.q || '')}"><div class="pv-scroll space-y-1">${shown.map((x) => `<div class="flex items-center justify-between gap-2 text-xs p-2 rounded-lg bg-[#171B25] border border-[#343E50]"><span class="font-mono truncate ${x.active ? 'text-white' : 'text-[#A5AFBF] line-through'}">${esc(x.id)}</span><div class="flex items-center gap-2">${this.sw(!!x.active, 'dom-tg', x.id, `data-kind="${kind}"`)}<button data-a="dom-del" data-kind="${kind}" data-id="${esc(x.id)}" class="${BTN2}">Delete</button></div></div>`).join('')}</div></div>` : this.empty(deny ? 'No blocked domains' : 'No allowed domains', 'Entries you add are stored in your NextDNS profile.')}<p class="text-[10px] text-[#A5AFBF]">Lowercase ASCII only, no wildcard or leading dot. Use Punycode (xn--) for international names.</p></div>`;
   }
   top(title, rows, label, key) { return `<div class="${PANEL} space-y-1.5"><div class="text-xs font-semibold text-white">${title}</div>${rows?.length ? rows.map((r) => `<div class="flex justify-between gap-2 text-[11px]"><span class="font-mono text-[#F1F3F7] truncate">${esc(label(r))}</span><span class="font-mono text-[#A5AFBF]">${n(r.queries)}</span></div>`).join('') : '<div class="text-[11px] text-[#A5AFBF]">No data in this range.</div>'}</div>`; }
@@ -181,11 +188,13 @@ class Dns {
     return `<div class="space-y-3">${this.head('DNS Traffic Analytics', `${SLOT_LABEL[slot]} · range ${this.s.tf}`)}${e ? `<div class="p-2.5 rounded-lg text-xs pv-tint-bad">${esc(e.error)}</div>` : ''}<div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">${this.stat('Total Queries', n(t.t), '', 'text-white')}${this.stat('Blocked', n(t.b), '', 'text-[#20C982]')}${this.stat('Encrypted', this.encPct(D.an_enc?.data), '', 'text-[#16B8D4]')}${this.stat('Devices', (D.an_dev?.data || []).length, '', 'text-[#795CFF]')}</div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${this.top('Top blocked domains', D.an_blocked?.data, (r) => r.domain)}${this.top('Top domains', D.an_domains?.data, (r) => r.domain)}${this.top('Why queries were blocked', D.an_reasons?.data, (r) => r.name || r.id)}${this.top('Devices', D.an_dev?.data, (r) => r.name || r.model || (r.id === '__UNIDENTIFIED__' ? 'Unidentified' : r.id))}${this.top('Protocols', D.an_proto?.data, (r) => r.protocol)}${this.top('Query types', D.an_types?.data, (r) => r.name || r.type)}</div></div>`;
   }
-  logRows() { return this.s.logs.rows.map((r) => `<tr><td class="p-2 text-[#A5AFBF] whitespace-nowrap">${esc(r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '')}</td><td class="p-2 font-mono text-white">${esc(r.domain)}</td><td class="p-2"><span class="px-1.5 py-0.5 rounded text-[10px] font-mono ${r.status === 'blocked' ? 'pv-tint-bad' : r.status === 'allowed' ? 'pv-tint-ok' : 'text-[#A5AFBF]'}">${esc(r.status || '')}</span></td><td class="p-2 text-[#A5AFBF]">${esc(r.protocol || '')}</td><td class="p-2 text-[#A5AFBF]">${esc(r.device?.name || r.clientIp || '')}</td></tr>`).join('') || '<tr><td class="p-4 text-[#A5AFBF]" colspan="5">No log entries.</td></tr>'; }
+  // Main ("root") domain shown next to every logged site. Uses NextDNS's own `root` field when it is consistent with the domain, else a local fallback.
+  rootOf(r) { const d = String(r.domain || '').toLowerCase(), rt = typeof r.root === 'string' ? r.root.toLowerCase() : ''; return rt && (d === rt || d.endsWith('.' + rt)) ? rt : rootDomain(d); }
+  logRows() { return this.s.logs.rows.map((r) => `<tr><td class="p-2 text-[#A5AFBF] whitespace-nowrap">${esc(r.timestamp ? new Date(r.timestamp).toLocaleTimeString() : '')}</td><td class="p-2 font-mono text-white">${esc(r.domain)}</td><td class="p-2 font-mono text-[#16B8D4]">${esc(this.rootOf(r))}</td><td class="p-2"><span class="px-1.5 py-0.5 rounded text-[10px] font-mono ${r.status === 'blocked' ? 'pv-tint-bad' : r.status === 'allowed' ? 'pv-tint-ok' : 'text-[#A5AFBF]'}">${esc(r.status || '')}</span></td><td class="p-2 text-[#A5AFBF]">${esc(r.protocol || '')}</td><td class="p-2 text-[#A5AFBF]">${esc(r.device?.name || r.clientIp || '')}</td></tr>`).join('') || '<tr><td class="p-4 text-[#A5AFBF]" colspan="6">No log entries.</td></tr>'; }
   logs(slot) {
     const L = this.s.logs, D = this.s.d[slot];
     return `<div class="space-y-3">${this.head('Live DNS Logs', `${SLOT_LABEL[slot]} · ${L.streaming ? 'streaming' : 'not streaming'}`, `<div class="flex flex-wrap items-center gap-1.5"><select id="lg-status" class="${IN}">${['', 'default', 'blocked', 'allowed', 'error'].map((v) => `<option value="${v}" ${L.status === v ? 'selected' : ''}>${v || 'all statuses'}</option>`).join('')}</select><input id="lg-search" data-enter="lg-apply" class="${IN}" placeholder="search domain" maxlength="100" value="${esc(L.search)}"><button data-a="lg-apply" class="${BTN2}">Apply</button><button data-a="${L.streaming ? 'lg-stop' : 'lg-start'}" class="${BTN}">${L.streaming ? 'Stop stream' : 'Start stream'}</button></div>`)}
-      ${D.logs?.error ? `<div class="p-2.5 rounded-lg text-xs pv-tint-bad">${esc(D.logs.error)}</div>` : ''}<div class="rounded-xl bg-[#242B39] border border-[#343E50] overflow-hidden"><div class="pv-scroll"><table class="w-full text-left text-[11px]"><thead class="bg-[#1C2230] text-[#A5AFBF] sticky top-0"><tr><th class="p-2">Time</th><th class="p-2">Domain</th><th class="p-2">Status</th><th class="p-2">Protocol</th><th class="p-2">Device / IP</th></tr></thead><tbody id="log-body" class="divide-y divide-[#343E50]">${this.logRows()}</tbody></table></div></div>
+      ${D.logs?.error ? `<div class="p-2.5 rounded-lg text-xs pv-tint-bad">${esc(D.logs.error)}</div>` : ''}<div class="rounded-xl bg-[#242B39] border border-[#343E50] overflow-hidden"><div class="pv-scroll"><table class="w-full text-left text-[11px]"><thead class="bg-[#1C2230] text-[#A5AFBF] sticky top-0"><tr><th class="p-2">Time</th><th class="p-2">Domain</th><th class="p-2">Root domain</th><th class="p-2">Status</th><th class="p-2">Protocol</th><th class="p-2">Device / IP</th></tr></thead><tbody id="log-body" class="divide-y divide-[#343E50]">${this.logRows()}</tbody></table></div></div>
       <div class="flex items-center gap-2"><button data-a="lg-dl" class="${BTN2}">Download logs</button><button data-a="lg-clear" class="px-2.5 py-1 rounded-lg text-xs font-medium border border-[#ED727C]/40 text-[#ED727C] hover:bg-[#ED727C]/10">Clear all logs</button></div></div>`;
   }
   rewrites(slot) {
@@ -208,6 +217,28 @@ class Dns {
     if (!r.ok) { this.note(this.err(r), true); await this.load(true); return false; }
     await this.load(true); if (ok) this.note(ok); return true;
   }
+  // Adds every domain found in the pasted text one by one through the normal single-add endpoint (so all server checks and audit logging still apply).
+  async bulkAdd(kind) {
+    const s = this.s, slot = this.slot(); if (!slot || s.bulk.busy) return;
+    const parsed = extractDomains(s.bulk.text);
+    if (!parsed.domains.length) return this.note('No domain names were found in the pasted text.', true);
+    const have = new Set(((this.prof(slot) || {})[kind] || []).map((x) => x.id)), todo = parsed.domains.filter((x) => !have.has(x));
+    let present = parsed.domains.length - todo.length, added = 0, stopped = '';
+    const failed = [];
+    s.bulk.busy = true; this.render();
+    try {
+      for (let i = 0; i < todo.length; i++) {
+        const r = await this.call(`/api/dns/${slot}/${kind}`, 'POST', { id: todo[i] });
+        if (r.ok) { added++; continue; }
+        if (r.status === 429 || r.status === 0 || r.status === 409 || r.status === 502 || r.status === 504) { stopped = r.status === 429 ? 'Too many requests. Wait a few minutes, then press the button again for the rest.' : this.err(r); failed.push(...todo.slice(i)); break; }
+        if ((r.d?.errors || []).some((e) => /duplicate|exist/i.test(`${e.code} ${e.detail}`))) present++; else failed.push(todo[i]);
+      }
+    } finally { s.bulk.busy = false; }
+    s.bulk.text = failed.join('\n');
+    await this.load(true);
+    const parts = [`Added ${added}`]; if (present) parts.push(`${present} already there`); if (failed.length) parts.push(`${failed.length} not added (left in the box)`);
+    this.note(parts.join(', ') + '.' + (stopped ? ' ' + stopped : ''), failed.length > 0);
+  }
   async act(a, d) {
     const s = this.s, slot = this.slot(), prof = slot ? this.prof(slot) || {} : {};
     if (a === 'nav') { this.stopStream(); s.mod = d.id; s.q = ''; return this.load(); }
@@ -225,6 +256,7 @@ class Dns {
     if (a === 'pc-tg') { const it = (prof.parentalControl?.[d.kind] || []).find((x) => x.id === d.id); return this.write(`/parental/${d.kind}/${encodeURIComponent(d.id)}`, 'PATCH', { active: !it?.active }); }
     if (a === 'pc-del') return this.write(`/parental/${d.kind}/${encodeURIComponent(d.id)}`, 'DELETE', undefined, 'Removed.');
     if (a === 'dom-add') { const id = this.val('dom').toLowerCase(); return id ? this.write('/' + d.kind, 'POST', { id }, 'Added.') : undefined; }
+    if (a === 'dom-bulk') return this.bulkAdd(d.kind);
     if (a === 'dom-filter') { s.q = this.val('dom-q').toLowerCase(); return this.render(); }
     if (a === 'dom-tg') { const it = (prof[d.kind] || []).find((x) => x.id === d.id); return this.write(`/${d.kind}/${encodeURIComponent(d.id)}`, 'PATCH', { active: !it?.active }); }
     if (a === 'dom-del') return this.write(`/${d.kind}/${encodeURIComponent(d.id)}`, 'DELETE', undefined, 'Deleted.');
