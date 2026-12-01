@@ -41,11 +41,17 @@ const sum = (rows, key, val) => { const r = (rows || []).find((x) => x[key] === 
 class Dns {
   constructor(host) {
     this.host = host; this.csrf = ''; this.es = null;
-    this.s = { acc: 'router_01', mod: 'overview', tf: '24h', status: null, d: { router_01: {}, router_02: {} }, comb: null, loading: false, notice: null, logs: { rows: [], status: '', search: '', streaming: false }, bulk: { text: '', busy: false } };
+    this.s = { acc: 'router_01', mod: 'overview', tf: '24h', status: null, d: { router_01: {}, router_02: {} }, comb: null, loading: false, notice: null, logs: { rows: [], status: '', search: '', streaming: false }, bulk: { text: '', busy: false }, sel: new Set() };
     if (!document.getElementById('pv-extra-css')) { const l = document.createElement('link'); l.id = 'pv-extra-css'; l.rel = 'stylesheet'; l.href = '/assets/extra.css'; document.head.appendChild(l); }
     host.addEventListener('click', (e) => { const t = e.target.closest('[data-a]'); if (t) { e.preventDefault(); this.act(t.dataset.a, t.dataset); } });
     host.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.enter) this.act(e.target.dataset.enter, e.target.dataset); });
     host.addEventListener('input', (e) => { if (e.target.id === 'dom-bulk') { this.s.bulk.text = e.target.value; const c = this.host.querySelector('#dom-bulk-count'); if (c) c.textContent = this.bulkSummary(); } });
+    // Selection checkboxes are updated in place (no re-render), so the list keeps its scroll position while you tick many rows.
+    host.addEventListener('change', (e) => {
+      const t = e.target, sel = this.s.sel;
+      if (t.dataset?.sel === 'one') { if (t.checked) sel.add(t.dataset.id); else sel.delete(t.dataset.id); this.syncSel(); }
+      else if (t.id === 'sel-all') { this.host.querySelectorAll('input[data-sel="one"]').forEach((b) => { b.checked = t.checked; if (t.checked) sel.add(b.dataset.id); else sel.delete(b.dataset.id); }); this.syncSel(); }
+    });
   }
   async init() {
     this.render();
@@ -109,6 +115,7 @@ class Dns {
         <header class="hidden md:flex h-11 px-4 bg-[#1C2230]/90 border-b border-[#343E50] items-center justify-between shrink-0"><div class="flex items-center gap-2 min-w-0"><span class="w-2 h-2 rounded-full ${online ? 'bg-[#20C982]' : 'bg-[#ED727C]'} shrink-0"></span><h1 class="text-xs font-semibold text-[#F1F3F7] truncate">${esc(mod.label)}</h1><span class="text-[10px] font-mono px-2 py-0.5 rounded bg-[#171B25] text-[#16B8D4] border border-[#343E50]">${slot ? SLOT_LABEL[slot] : 'Combined (read-only)'}</span></div>
         <div class="flex items-center gap-2"><div class="flex items-center gap-1 bg-[#171B25] p-0.5 rounded-lg border border-[#343E50] text-[10px] font-mono">${['Today', '24h', '7d', '30d'].map((t) => `<button data-a="tf" data-id="${t}" class="px-2 py-0.5 rounded transition-all ${s.tf === t ? 'bg-[#3985FF] text-white' : 'text-[#A5AFBF] hover:text-white'}">${t}</button>`).join('')}</div><button data-a="refresh" title="Reload from NextDNS" class="p-1 rounded-lg bg-[#242B39] text-[#A5AFBF] hover:text-white border border-[#343E50]">${ICONS.refresh}</button></div></header>
         <div class="p-3 sm:p-4 max-w-7xl w-full mx-auto space-y-3 min-w-0">${s.notice ? `<div class="p-2.5 rounded-lg text-xs ${s.notice.bad ? 'pv-tint-bad' : 'pv-tint-ok'}">${esc(s.notice.t)}</div>` : ''}${s.loading ? '<div class="text-[11px] font-mono text-[#A5AFBF]">Loading from NextDNS…</div>' : ''}${this.body()}</div></main></div>`;
+    this.syncSel();
   }
   head(title, sub, right = '') { return `<div class="${PANEL} flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"><div><h2 class="text-xs sm:text-sm font-semibold text-white">${esc(title)}</h2><p class="text-[11px] text-[#A5AFBF]">${esc(sub)}</p></div>${right}</div>`; }
   empty(t, sub) { return `<div class="p-8 rounded-xl bg-[#242B39] border border-[#343E50] text-center space-y-1"><div class="text-xs font-medium text-white">${esc(t)}</div><p class="text-[11px] text-[#A5AFBF] max-w-sm mx-auto">${esc(sub)}</p></div>`; }
@@ -176,11 +183,20 @@ class Dns {
     const r = extractDomains(this.s.bulk.text);
     return r.domains.length ? `${r.domains.length} domain${r.domains.length > 1 ? 's' : ''} found${r.truncated ? ` (first ${MAX_BULK} only)` : ''}` : 'No domains found yet';
   }
+  // Keeps the "Select all" box and the "Delete selected" button in step with the selection without re-rendering the list.
+  syncSel() {
+    const k = this.s.sel.size, boxes = this.host.querySelectorAll('input[data-sel="one"]'), all = this.host.querySelector('#sel-all'), del = this.host.querySelector('#sel-del');
+    if (del) { del.disabled = !k || this.s.bulk.busy; del.textContent = `Delete selected (${k})`; }
+    if (all) { all.checked = boxes.length > 0 && k === boxes.length; all.indeterminate = k > 0 && k < boxes.length; }
+  }
   list(slot, kind) {
-    const items = (this.prof(slot) || {})[kind] || [], q = (this.s.q || '').toLowerCase(), shown = items.filter((x) => !q || x.id.includes(q)), deny = kind === 'denylist';
+    const items = (this.prof(slot) || {})[kind] || [], q = (this.s.q || '').toLowerCase(), shown = items.filter((x) => !q || x.id.includes(q)), deny = kind === 'denylist', sel = this.s.sel, busy = this.s.bulk.busy;
+    const have = new Set(items.map((x) => x.id)); for (const id of [...sel]) if (!have.has(id)) sel.delete(id);
     return `<div class="space-y-3">${this.head(deny ? 'Denylist' : 'Allowlist', `${deny ? 'Blocks' : 'Always allows'} each domain and all its subdomains · ${items.length} / 5,000`, `<div class="flex items-center gap-1.5"><input id="dom" data-enter="dom-add" data-kind="${kind}" class="${IN}" placeholder="example.com or a TLD" maxlength="253"><button data-a="dom-add" data-kind="${kind}" class="${BTN}">${deny ? 'Block' : 'Allow'}</button></div>`)}
-      <div class="${PANEL} space-y-2"><div class="text-xs font-semibold text-white">Add many at once</div><p class="text-[11px] text-[#A5AFBF]">Paste a list, links or any text. Domain names are picked out automatically (links are reduced to their domain, <span class="font-mono">www.</span> and <span class="font-mono">*.</span> are removed). Duplicates and domains already in the list are skipped. Up to ${MAX_BULK} per paste.</p><textarea id="dom-bulk" class="pv-bulk" placeholder="terabox.com&#10;https://www.example.com/page&#10;*.another-site.net" maxlength="30000" spellcheck="false" autocomplete="off">${esc(this.s.bulk.text)}</textarea><div class="flex items-center justify-between gap-2"><span id="dom-bulk-count" class="text-[11px] font-mono text-[#A5AFBF]">${esc(this.bulkSummary())}</span><button data-a="dom-bulk" data-kind="${kind}" class="${BTN}" ${this.s.bulk.busy ? 'disabled' : ''}>${deny ? 'Block all' : 'Allow all'}</button></div></div>
-      ${items.length ? `<div class="${PANEL} space-y-1.5"><input id="dom-q" data-enter="dom-filter" class="${IN} w-full" placeholder="Filter (press Enter)" value="${esc(this.s.q || '')}"><div class="pv-scroll space-y-1">${shown.map((x) => `<div class="flex items-center justify-between gap-2 text-xs p-2 rounded-lg bg-[#171B25] border border-[#343E50]"><span class="font-mono truncate ${x.active ? 'text-white' : 'text-[#A5AFBF] line-through'}">${esc(x.id)}</span><div class="flex items-center gap-2">${this.sw(!!x.active, 'dom-tg', x.id, `data-kind="${kind}"`)}<button data-a="dom-del" data-kind="${kind}" data-id="${esc(x.id)}" class="${BTN2}">Delete</button></div></div>`).join('')}</div></div>` : this.empty(deny ? 'No blocked domains' : 'No allowed domains', 'Entries you add are stored in your NextDNS profile.')}<p class="text-[10px] text-[#A5AFBF]">Lowercase ASCII only, no wildcard or leading dot. Use Punycode (xn--) for international names.</p></div>`;
+      <div class="${PANEL} space-y-2"><div class="text-xs font-semibold text-white">Add many at once</div><p class="text-[11px] text-[#A5AFBF]">Paste a list, links or any text. Domain names are picked out automatically (links are reduced to their domain, <span class="font-mono">www.</span> and <span class="font-mono">*.</span> are removed). Duplicates and domains already in the list are skipped. Up to ${MAX_BULK} per paste.</p><textarea id="dom-bulk" class="pv-bulk" placeholder="terabox.com&#10;https://www.example.com/page&#10;*.another-site.net" maxlength="30000" spellcheck="false" autocomplete="off">${esc(this.s.bulk.text)}</textarea><div class="flex items-center justify-between gap-2"><span id="dom-bulk-count" class="text-[11px] font-mono text-[#A5AFBF]">${esc(this.bulkSummary())}</span><button data-a="dom-bulk" data-kind="${kind}" class="${BTN}" ${busy ? 'disabled' : ''}>${deny ? 'Block all' : 'Allow all'}</button></div></div>
+      ${items.length ? `<div class="${PANEL} space-y-1.5"><input id="dom-q" data-enter="dom-filter" class="${IN} w-full" placeholder="Filter (press Enter)" value="${esc(this.s.q || '')}">
+        <div class="flex items-center justify-between gap-2 py-1"><label class="flex items-center gap-2 text-[11px] text-[#A5AFBF] cursor-pointer"><input type="checkbox" id="sel-all" class="w-4 h-4 rounded" ${shown.length ? '' : 'disabled'}><span>Select all shown (${shown.length})</span></label><button id="sel-del" data-a="dom-del-sel" data-kind="${kind}" class="${BTN2}" ${sel.size && !busy ? '' : 'disabled'}>Delete selected (${sel.size})</button></div>
+        <div class="pv-scroll space-y-1">${shown.map((x) => `<div class="flex items-center justify-between gap-2 text-xs p-2 rounded-lg bg-[#171B25] border border-[#343E50]"><label class="flex items-center gap-2 min-w-0 cursor-pointer"><input type="checkbox" data-sel="one" data-id="${esc(x.id)}" class="w-4 h-4 shrink-0 rounded" ${sel.has(x.id) ? 'checked' : ''}><span class="font-mono truncate ${x.active ? 'text-white' : 'text-[#A5AFBF] line-through'}">${esc(x.id)}</span></label><div class="flex items-center gap-2">${this.sw(!!x.active, 'dom-tg', x.id, `data-kind="${kind}"`)}<button data-a="dom-del" data-kind="${kind}" data-id="${esc(x.id)}" class="${BTN2}">Delete</button></div></div>`).join('')}</div></div>` : this.empty(deny ? 'No blocked domains' : 'No allowed domains', 'Entries you add are stored in your NextDNS profile.')}<p class="text-[10px] text-[#A5AFBF]">Lowercase ASCII only, no wildcard or leading dot. Use Punycode (xn--) for international names.</p></div>`;
   }
   top(title, rows, label, key) { return `<div class="${PANEL} space-y-1.5"><div class="text-xs font-semibold text-white">${title}</div>${rows?.length ? rows.map((r) => `<div class="flex justify-between gap-2 text-[11px]"><span class="font-mono text-[#F1F3F7] truncate">${esc(label(r))}</span><span class="font-mono text-[#A5AFBF]">${n(r.queries)}</span></div>`).join('') : '<div class="text-[11px] text-[#A5AFBF]">No data in this range.</div>'}</div>`; }
   analytics(slot) {
@@ -239,10 +255,28 @@ class Dns {
     const parts = [`Added ${added}`]; if (present) parts.push(`${present} already there`); if (failed.length) parts.push(`${failed.length} not added (left in the box)`);
     this.note(parts.join(', ') + '.' + (stopped ? ' ' + stopped : ''), failed.length > 0);
   }
+  // Deletes every ticked entry one by one through the normal single-delete endpoint. Entries that could not be deleted stay ticked so you can retry.
+  async delSelected(kind) {
+    const s = this.s, slot = this.slot(); if (!slot || s.bulk.busy || !s.sel.size) return;
+    const ids = [...s.sel];
+    if (!window.confirm(`Delete ${ids.length} selected ${ids.length > 1 ? 'entries' : 'entry'} from the ${kind}? This cannot be undone.`)) return;
+    let done = 0, stopped = '', failed = 0;
+    s.bulk.busy = true; this.render();
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        const r = await this.call(`/api/dns/${slot}/${kind}/${encodeURIComponent(ids[i])}`, 'DELETE');
+        if (r.ok || r.status === 404) { s.sel.delete(ids[i]); done++; continue; }
+        if (r.status === 429 || r.status === 0 || r.status === 409 || r.status === 502 || r.status === 504) { stopped = r.status === 429 ? 'Too many requests. Wait a few minutes, then press Delete selected again for the rest.' : this.err(r); failed += ids.length - i; break; }
+        failed++;
+      }
+    } finally { s.bulk.busy = false; }
+    await this.load(true);
+    this.note(`Deleted ${done}${failed ? `, ${failed} not deleted (still selected)` : ''}.${stopped ? ' ' + stopped : ''}`, failed > 0);
+  }
   async act(a, d) {
     const s = this.s, slot = this.slot(), prof = slot ? this.prof(slot) || {} : {};
-    if (a === 'nav') { this.stopStream(); s.mod = d.id; s.q = ''; return this.load(); }
-    if (a === 'acc') { this.stopStream(); s.acc = d.id; return this.load(); }
+    if (a === 'nav') { this.stopStream(); s.mod = d.id; s.q = ''; s.sel.clear(); return this.load(); }
+    if (a === 'acc') { this.stopStream(); s.acc = d.id; s.sel.clear(); return this.load(); }
     if (a === 'tf') { s.tf = d.id; this.s.d.router_01 = {}; this.s.d.router_02 = {}; return this.load(true); }
     if (a === 'refresh') { this.s.d.router_01 = {}; this.s.d.router_02 = {}; const r = await this.call('/api/dns/status'); if (r.ok) s.status = r.d; return this.load(true); }
     if (a === 'sec') { const cur = d.id === 'csam' ? !!(prof.settings?.csam ?? prof.security?.csam) : !!prof.security?.[d.id]; return d.id === 'csam' ? this.write('/settings', 'PATCH', { csam: !cur }) : this.write('/security', 'PATCH', { [d.id]: !cur }); }
@@ -257,7 +291,8 @@ class Dns {
     if (a === 'pc-del') return this.write(`/parental/${d.kind}/${encodeURIComponent(d.id)}`, 'DELETE', undefined, 'Removed.');
     if (a === 'dom-add') { const id = this.val('dom').toLowerCase(); return id ? this.write('/' + d.kind, 'POST', { id }, 'Added.') : undefined; }
     if (a === 'dom-bulk') return this.bulkAdd(d.kind);
-    if (a === 'dom-filter') { s.q = this.val('dom-q').toLowerCase(); return this.render(); }
+    if (a === 'dom-del-sel') return this.delSelected(d.kind);
+    if (a === 'dom-filter') { s.q = this.val('dom-q').toLowerCase(); s.sel.clear(); return this.render(); }
     if (a === 'dom-tg') { const it = (prof[d.kind] || []).find((x) => x.id === d.id); return this.write(`/${d.kind}/${encodeURIComponent(d.id)}`, 'PATCH', { active: !it?.active }); }
     if (a === 'dom-del') return this.write(`/${d.kind}/${encodeURIComponent(d.id)}`, 'DELETE', undefined, 'Deleted.');
     if (a === 'rw-add') { const name = this.val('rw-name').toLowerCase(), content = this.val('rw-content'); return name && content ? this.write('/rewrites', 'POST', { name, content }, 'Rewrite added.') : undefined; }
