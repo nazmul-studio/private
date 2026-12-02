@@ -1,0 +1,122 @@
+/* PRIVATE THEME: the login screen's frosted-glass, monochrome look applied to the whole app (gallery, files, Card Vault, NextDNS, settings).
+   Loaded after style.css. Tailwind utility classes and the app's own JS toggle classes at run time, so this file re-skins those classes
+   with !important instead of changing the markup of every page. Same-origin file only (CSP: style-src 'self'). */
+:root{--g1:rgba(255,255,255,.10);--g2:rgba(255,255,255,.035);--ln:rgba(255,255,255,.16);--mu:rgba(255,255,255,.62);--ok:#8be0b0;--bad:#ffb4b4}
+html{background:#000!important}
+body{color:#fff;font-family:"Urbanist","Gilroy","Poppins","Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif!important;font-size:12.5px;background:linear-gradient(180deg,#4b4b4c 0,#2a2a2b 14%,#0b0b0c 42%,#000 72%) fixed!important;-webkit-font-smoothing:antialiased}
+.ambient-glow,.ambient-glow-2{display:none!important}
+.font-mono{font-family:inherit!important;letter-spacing:0!important}
+.tracking-wider,.tracking-widest{letter-spacing:.04em!important}
+.text-base{font-size:14px!important}.text-sm{font-size:13px!important}.text-xs{font-size:11.5px!important}
+.text-2xl{font-size:20px!important}.text-4xl{font-size:28px!important}
+::selection{background:rgba(255,255,255,.3);color:#fff}
+*{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.25) transparent}
+
+/* glass surfaces */
+.glass-card,[class*="bg-[#242B39]"],[class*="bg-[#1C2230]"],[class*="bg-[#171B25]"],[class*="bg-[#2B3343]"],[class*="bg-[#040817]"],[class*="bg-[#040816]"],[class*="bg-[#030614]"],[class*="bg-[#030612]"],[class*="bg-[#030712]"],[class*="bg-[#020617]"]{background:linear-gradient(180deg,var(--g1),var(--g2))!important;border-color:var(--ln)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)!important}
+[class*="bg-blue-950"],[class*="bg-cyan-950"],[class*="bg-slate-900"],[class*="bg-slate-800"],[class*="bg-amber-950"],[class*="bg-emerald-950"],[class*="bg-purple-950"],[class*="bg-blue-600/15"],[class*="bg-cyan-500/20"],[class*="bg-blue-500/20"],[class*="bg-amber-500/20"]{background:rgba(255,255,255,.08)!important}
+[class*="bg-rose-950"],[class*="bg-rose-900"]{background:rgba(255,72,72,.14)!important}
+[class*="border-blue-"],[class*="border-slate-"],[class*="border-cyan-"],[class*="border-amber-"],[class*="border-emerald-"],[class*="border-purple-"],[class*="border-[#"]{border-color:var(--ln)!important}
+[class*="border-rose-"]{border-color:rgba(255,130,130,.4)!important}
+[class*="divide-"]>*+*{border-color:var(--ln)!important}
+.shadow-xs,[class*="shadow-[0_0"],.glow-cyan,.card-lift{box-shadow:inset 0 1px 0 rgba(255,255,255,.12)!important}
+.rounded-3xl,.rounded-2xl{border-radius:22px!important}.rounded-xl{border-radius:16px!important}.rounded-lg{border-radius:14px!important}
+.p-5{padding:14px!important}.p-6{padding:16px!important}.p-4{padding:12px!important}
+.gap-5{gap:12px!important}.space-y-6>*+*{margin-top:14px!important}.space-y-5>*+*{margin-top:12px!important}
+
+/* text colours: everything white-based; green and red stay for status */
+.text-white,.text-slate-100,.text-slate-200,.text-cyan-300,.text-cyan-400,.text-sky-400,.text-blue-300,.text-blue-400,.text-amber-300,.text-amber-400,.text-purple-300,.text-purple-400,[class*="text-[#3985FF]"],[class*="text-[#16B8D4]"],[class*="text-[#795CFF]"],[class*="text-[#F1F3F7]"]{color:#fff!important}
+.text-slate-300,[class*="text-[#A5AFBF]"]{color:rgba(255,255,255,.78)!important}
+.text-slate-400,.text-slate-500{color:var(--mu)!important}
+.text-slate-600,.text-slate-700{color:rgba(255,255,255,.42)!important}
+.text-emerald-400,[class*="text-[#20C982]"]{color:var(--ok)!important}
+.text-rose-200,.text-rose-300,.text-rose-400,[class*="text-[#ED727C]"]{color:var(--bad)!important}
+[class*="text-[#F2AD45]"]{color:#ffe0a8!important}
+.pv-tint-ok{background:rgba(139,224,176,.12)!important;border-color:rgba(139,224,176,.35)!important;color:var(--ok)!important}
+.pv-tint-bad{background:rgba(255,72,72,.14)!important;border-color:rgba(255,130,130,.4)!important;color:var(--bad)!important}
+.pv-tint-warn{background:rgba(255,224,168,.1)!important;border-color:rgba(255,224,168,.35)!important;color:#ffe0a8!important}
+
+/* inputs: pill fields like the login screen */
+input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),select,textarea{background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.04))!important;border:1px solid var(--ln)!important;border-radius:999px!important;color:#fff!important;font-size:12.5px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)!important}
+textarea,.pv-bulk{border-radius:18px!important}
+input::placeholder,textarea::placeholder{color:rgba(255,255,255,.42)!important}
+input:focus,select:focus,textarea:focus{border-color:rgba(255,255,255,.6)!important;outline:0!important}
+select option{background:#161617;color:#fff}
+input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:18px;height:18px;margin:0;border-radius:6px;background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.4)!important;display:inline-grid;place-items:center;cursor:pointer;vertical-align:middle}
+input[type=checkbox]:checked{background:rgba(255,255,255,.88)!important;border-color:#fff!important}
+input[type=checkbox]:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(45deg)}
+input[type=checkbox]:indeterminate{background:rgba(255,255,255,.5)!important}
+input[type=checkbox]:indeterminate::after{content:"";width:8px;height:2px;background:#000;border:0;transform:none;margin:0}
+
+/* buttons: glass pills */
+button:not(.pv-sw):not(.vx-chk):not(.vx-act):not(.vx-lbclose):not(.eye):not(.nav-btn),a.pv-icon{border-radius:999px!important}
+button:not(.pv-sw):not(.vx-chk):not(.vx-act):not(.vx-lbclose):not(.eye):not(.nav-btn):not(.pv-icon):not(.pv-chip){background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.04))!important;border:1px solid rgba(255,255,255,.2)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.14)!important}
+button:hover:not(:disabled):not(.pv-sw):not(.vx-chk):not(.vx-act){filter:brightness(1.15)}
+button:disabled{opacity:.45!important}
+.pv-icon,button.bg-cyan-400,button.bg-cyan-300,button[class*="bg-[#3985FF]"],button[class*="bg-gradient-to-r"],a[class*="bg-gradient-to-r"],.bg-blue-600\/80,.bg-amber-500\/20,.nav-btn.text-cyan-300,[class*="bg-[#795CFF]"]{background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.14) 50%,rgba(255,255,255,.3))!important;border:1px solid rgba(255,255,255,.4)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 6px 16px -8px rgba(0,0,0,.7)!important}
+button.text-black,[class*="bg-gradient-to-r"] .text-black,.text-black{color:#fff!important}
+div[class*="bg-gradient-to-r"]{background:#fff!important}
+.bg-cyan-400:not(button),.bg-slate-700{background:rgba(255,255,255,.85)!important}
+.pv-icon{display:inline-grid;place-items:center;width:36px;height:36px;padding:0;cursor:pointer;text-decoration:none}
+.pv-icon svg{width:16px;height:16px}
+.pv-ib:not(.w-full){width:32px;height:32px;padding:0!important;display:inline-flex!important;align-items:center;justify-content:center}
+.pv-ib.w-full{display:flex;align-items:center;justify-content:center}
+.pv-ib svg{width:15px;height:15px;flex:none}
+[class*="text-rose-"].pv-ib,button[class*="bg-rose-950"]{background:rgba(255,72,72,.16)!important;border-color:rgba(255,130,130,.45)!important;color:var(--bad)!important}
+.pv-chip{background:rgba(255,255,255,.08)!important;border:1px solid var(--ln)!important;color:rgba(255,255,255,.8)!important;border-radius:999px!important}
+.pv-sw{background:rgba(255,255,255,.22)!important}
+.pv-sw[aria-checked="true"]{background:rgba(255,255,255,.9)!important}
+.pv-sw[aria-checked="true"]::after{background:#000!important}
+
+/* sidebar: a slim icon rail, labels become tooltips */
+#sidebar{width:60px!important;padding:0!important}
+#sidebar>div:first-child{display:flex;flex-direction:column;align-items:center}
+.pv-logo{display:grid;place-items:center;width:38px;height:38px;margin:12px 0 8px;border-radius:50%;color:#fff;border:1px solid rgba(255,255,255,.35);background:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,.06))}
+#sidebar nav{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 0!important}
+#sidebar .nav-btn{position:relative;display:grid!important;place-items:center;width:42px!important;height:42px;padding:0!important;margin:0!important;border-radius:50%!important;border:1px solid transparent;background:transparent!important;color:var(--mu)!important}
+#sidebar .nav-btn:hover{background:rgba(255,255,255,.1)!important;color:#fff!important}
+#sidebar .nav-btn svg{width:18px;height:18px;color:inherit!important}
+.nb{position:absolute;top:-3px;right:-3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#fff;color:#000!important;font:600 9px/16px inherit;font-style:normal;text-align:center}
+.nb[hidden]{display:none!important}
+#btn-signout{display:grid;place-items:center;width:40px!important;height:40px;margin:8px auto 14px!important;padding:0!important}
+#btn-signout svg{width:17px;height:17px}
+@media(min-width:768px){.md\:pl-56{padding-left:60px!important}}
+
+/* header, search, toolbars */
+header.glass-card{border-radius:0!important;border-width:0 0 1px 0!important;height:56px!important}
+#searchInput{height:36px;padding-left:34px!important}
+#view-overview h3,#view-files h2,#view-media h2,#view-page h2{font-size:12px!important;font-weight:600;letter-spacing:.04em}
+.pv-tiny{display:inline-flex;align-items:center;gap:6px;color:var(--mu)}
+.pv-tiny svg{width:14px;height:14px}
+[id^="gauge-"][id$="-sub"],#map-idle-sub,#storage-chip,#status-chip,#traffic-peak{display:none!important}
+.vx-note,#view-dns p[class*="text-[10px]"],#view-dns p[class*="text-[11px]"],#view-cards p[class*="text-[11px]"],#view-cards p[class*="text-[10px]"]{display:none!important}
+#search-note.vx-note:not(.hidden){display:block!important}
+
+/* gauges, charts, bars: white on glass */
+[id^="gauge-"][id$="-ring"],#storage-ring-circle{stroke:#fff!important}
+#ringGradCyan stop{stop-color:#fff!important}
+circle[stroke="#0b132b"],circle[stroke="#0a1228"]{stroke:rgba(255,255,255,.12)!important}
+#storage-used-bar{background:#fff!important}
+#traffic-bars div{background:linear-gradient(to top,rgba(255,255,255,.3),#fff)!important}
+
+/* gallery, files, selection bar, lightbox, modals (class names defined in style.css) */
+.vx-tile{border-radius:16px!important;border-color:var(--ln)!important}
+.vx-tile:hover{border-color:rgba(255,255,255,.7)!important;box-shadow:none!important}
+.vx-tile.vx-sel,.vx-sel{outline:2px solid #fff!important;outline-offset:-2px}
+.vx-bar{background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06))!important;border:1px solid rgba(255,255,255,.22)!important;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.vx-chk,.vx-act,.vx-lbclose{background:rgba(0,0,0,.55)!important;border:1px solid rgba(255,255,255,.35)!important;color:#fff!important}
+.vx-lk{background:rgba(255,255,255,.14)!important;color:#fff!important;border-color:rgba(255,255,255,.3)!important}
+.vx-input,.vx-qin{background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.04))!important;border:1px solid var(--ln)!important;border-radius:999px!important;color:#fff!important}
+.vx-encrow,.vx-qrow,.vx-lockbar{background:rgba(255,255,255,.06)!important;border-color:var(--ln)!important;color:rgba(255,255,255,.85)!important;border-radius:16px!important}
+.vx-lg{background:rgba(255,255,255,.06)!important;border-color:var(--ln)!important;color:rgba(255,255,255,.85)!important}
+.vx-lg-t{color:#fff!important}.vx-lg a{color:#fff!important}
+#lb-desc,.vx-desc{color:rgba(255,255,255,.8)!important}
+#toast{border-radius:999px!important;border-color:rgba(255,255,255,.3)!important}
+
+/* Card Vault and NextDNS pages use their own hex colours: soften them too */
+#view-dns [class*="bg-[#3985FF]"]:not(button),#view-cards [class*="bg-[#3985FF]"]:not(button){background:rgba(255,255,255,.85)!important}
+#view-dns .w-52{width:3.5rem!important}
+#view-dns aside [data-a="nav"]>span:last-child{display:none}
+#view-dns aside [data-a="nav"]{justify-content:center;padding:8px!important}
+#view-dns aside .grid-cols-3 button{font-size:9px!important;padding:3px 0!important}
+#view-dns aside>div:last-child,#view-dns aside .font-mono.text-\[10px\]{display:none}
