@@ -1,0 +1,49 @@
+/* Auth screens (login, setup, recovery): frosted-glass dark design. Same-origin stylesheet only (CSP: style-src 'self'). */
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html{min-height:100%}
+body{min-height:100vh;display:flex;justify-content:center;align-items:center;padding:24px;color:#fff;background:radial-gradient(120% 90% at 50% 0,#f4f4f5 0,#dedee0 100%);font-family:"Urbanist","Gilroy","Poppins","Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.screen{position:relative;isolation:isolate;overflow:hidden;width:100%;max-width:390px;min-height:min(790px,calc(100vh - 48px));display:flex;flex-direction:column;padding:104px 22px 26px;border-radius:46px;background:linear-gradient(180deg,#8e8e8f 0,#707071 28%,#2b2b2c 58%,#050505 82%,#000 100%);box-shadow:0 0 0 7px rgba(255,255,255,.55),0 34px 60px -22px rgba(0,0,0,.4)}
+.screen::before{content:"";position:absolute;inset:-30px;z-index:-1;pointer-events:none;filter:blur(18px);background:
+radial-gradient(circle at 47% 24%,rgba(0,0,0,.92) 0,rgba(0,0,0,.9) 62px,rgba(0,0,0,0) 108px),
+radial-gradient(ellipse 150px 120px at 40% 38%,rgba(0,0,0,.7) 0,rgba(0,0,0,0) 100%),
+radial-gradient(ellipse 210px 300px at 52% 66%,rgba(0,0,0,.95) 0,rgba(0,0,0,.9) 55%,rgba(0,0,0,0) 100%)}
+@media (max-width:520px){body{display:block;padding:0}.screen{max-width:none;min-height:100vh;border-radius:0;box-shadow:none}}
+.brand{text-align:center;font-style:italic;font-weight:500;font-size:18px;letter-spacing:.02em;margin-bottom:14px}
+h1{text-align:center;font-size:27px;line-height:1.18;font-weight:700;letter-spacing:-.01em;margin-bottom:30px;text-shadow:0 2px 14px rgba(0,0,0,.35)}
+.sub{font-size:12.5px;line-height:1.5;color:rgba(255,255,255,.7);text-align:center;margin:-14px 0 18px}
+.ok{font-size:12.5px;line-height:1.5;color:#c9f5dd;text-align:center;margin:0 0 14px}
+.ok:empty{display:none}
+.err{margin:-8px 0 14px;padding:10px 14px;border-radius:16px;font-size:12px;line-height:1.45;color:#ffd6d6;background:rgba(255,72,72,.14);border:1px solid rgba(255,130,130,.4);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.lbl{display:block;font-size:13px;font-weight:500;color:rgba(255,255,255,.88);margin:0 0 8px 2px}
+.fld{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px;margin-bottom:16px;border-radius:26px;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.05));border:1px solid rgba(255,255,255,.2);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -12px 22px rgba(0,0,0,.18);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:border-color .15s}
+.fld:focus-within{border-color:rgba(255,255,255,.6)}
+.fld svg{flex:none;width:16px;height:16px;color:rgba(255,255,255,.78)}
+.fld input{flex:1;min-width:0;height:100%;background:transparent;border:0;outline:0;color:#fff;font:inherit;font-size:13px}
+.fld input::placeholder{color:rgba(255,255,255,.42)}
+.fld input:-webkit-autofill{-webkit-text-fill-color:#fff;transition:background-color 9999s}
+.eye{flex:none;display:grid;place-items:center;width:28px;height:28px;margin-right:-6px;background:none;border:0;border-radius:50%;color:#fff;cursor:pointer}
+.eye svg{width:16px;height:16px}
+.eye[aria-pressed="true"] .e-off,.eye[aria-pressed="false"] .e-on{display:none}
+.row{display:flex;justify-content:space-between;align-items:center;margin:-4px 2px 18px;font-size:11.5px}
+.row a{color:rgba(255,255,255,.75);text-decoration:none}
+.row a:hover,.foot a:hover{text-decoration:underline}
+.ts{display:flex;justify-content:center;min-height:0;margin-bottom:14px}
+.btn{display:block;width:100%;height:56px;border-radius:28px;color:#fff;font:inherit;font-size:14px;font-weight:500;cursor:pointer;background:linear-gradient(180deg,rgba(255,255,255,.5) 0,rgba(255,255,255,.14) 50%,rgba(255,255,255,.3) 100%);border:1px solid rgba(255,255,255,.4);box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -8px 16px rgba(0,0,0,.18),0 8px 22px -10px rgba(0,0,0,.6);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:filter .15s,transform .05s}
+.btn:hover{filter:brightness(1.12)}
+.btn:active{transform:translateY(1px)}
+.btn:disabled,.btn2:disabled{opacity:.5;cursor:wait}
+.sep{display:flex;align-items:center;gap:12px;margin:22px 0 18px;font-size:12px;color:rgba(255,255,255,.72)}
+.sep::before,.sep::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent)}
+.btn2{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:52px;border-radius:26px;color:#fff;font:inherit;font-size:13px;font-weight:500;cursor:pointer;background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 1px 0 rgba(255,255,255,.1);transition:border-color .15s}
+.btn2:hover{border-color:rgba(255,255,255,.35)}
+.btn2 svg{width:17px;height:17px}
+.foot{margin-top:auto;padding-top:26px;text-align:center;font-size:12px;color:rgba(255,255,255,.66)}
+.foot a{color:#fff;font-weight:700;text-decoration:none}
+.back{position:absolute;top:24px;left:22px;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;color:#fff;text-decoration:none;background:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.2);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.back svg{width:18px;height:18px}
+.chk{display:flex;align-items:flex-start;gap:10px;margin:0 2px 14px;font-size:12px;line-height:1.4;color:rgba(255,255,255,.82);cursor:pointer}
+.chk input{appearance:none;-webkit-appearance:none;flex:none;width:18px;height:18px;margin-top:1px;border-radius:6px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.4);display:grid;place-items:center;cursor:pointer}
+.chk input:checked{background:rgba(255,255,255,.85);border-color:#fff}
+.chk input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline:2px solid #fff;outline-offset:2px}
