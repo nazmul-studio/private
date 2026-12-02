@@ -23,7 +23,27 @@ const ready = async () => { if (waited) return; await Promise.race([Promise.all(
 const info = () => { const u = navigator.userAgentData || {}; return encodeURIComponent(JSON.stringify({ model: hints.model || "", platform: u.platform || navigator.platform || "", pv: hints.platformVersion || "", arch: hints.architecture || "", brands: (u.brands || []).map((b) => b.brand + " " + b.version).join(", ").slice(0, 200), mobile: u.mobile ?? null, screen: `${screen.width}x${screen.height}@${window.devicePixelRatio}`, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, cores: navigator.hardwareConcurrency || null, mem: navigator.deviceMemory || null, touch: navigator.maxTouchPoints || 0, geo })); };
 askGeo();
 
-window.tsReady = async () => { const k = (await (await fetch("/api/security/config")).json()).turnstileSiteKey; wid = turnstile.render("#ts", { sitekey: k, action: "login", theme: "dark", appearance: "always", callback: (t) => { tok = t; err.hidden = true; }, "expired-callback": () => { tok = ""; }, "timeout-callback": () => { tok = ""; }, "error-callback": (c) => { tok = ""; show(`The bot check could not run (error ${c}). Reload the page; if it keeps happening, check that this address is allowed for the Turnstile widget.`); return true; } }); };
+/* ---- bot check (Cloudflare Turnstile) ----
+   Errors such as 300010 / 300030 / 600010 / 106010 are "generic client" errors that often go away on a second try, so the widget is reset
+   automatically up to 3 times. After that a clear message and a "Try bot check again" button are shown. */
+let tsKey = "", tsTries = 0, retryBtn = null;
+const hideRetry = () => { if (retryBtn) { retryBtn.remove(); retryBtn = null; } };
+const showRetry = () => {
+  if (retryBtn) return;
+  retryBtn = document.createElement("button"); retryBtn.type = "button"; retryBtn.className = "btn2"; retryBtn.textContent = "Try bot check again";
+  retryBtn.addEventListener("click", () => { tsTries = 0; err.hidden = true; hideRetry(); tok = ""; if (window.turnstile && wid !== undefined) turnstile.reset(wid); });
+  err.after(retryBtn);
+};
+const onTsError = (c) => {
+  tok = ""; tsTries++;
+  if (tsTries <= 3) { show(`The bot check hit a snag (error ${c}). Trying again automatically…`); setTimeout(() => { if (window.turnstile && wid !== undefined) turnstile.reset(wid); }, 1500 * tsTries); return true; }
+  show(`The bot check could not run (error ${c}). Common causes: iCloud Private Relay / Hide IP Address, a VPN or content blocker, or a wrong date and time. Turn those off for this page, or open it in another browser, then press “Try bot check again”.`);
+  showRetry(); return true;
+};
+window.tsReady = async () => {
+  try { tsKey = (await (await fetch("/api/security/config")).json()).turnstileSiteKey; } catch { show("Can't reach the server. Check your connection and reload the page."); return; }
+  wid = turnstile.render("#ts", { sitekey: tsKey, action: "login", theme: "dark", appearance: "always", retry: "never", "refresh-expired": "auto", "refresh-timeout": "auto", callback: (t) => { tok = t; tsTries = 0; hideRetry(); err.hidden = true; }, "expired-callback": () => { tok = ""; }, "timeout-callback": () => { tok = ""; }, "error-callback": onTsError });
+};
 $("tg").addEventListener("click", (e) => { const pw = $("pw"), on = pw.type === "password"; pw.type = on ? "text" : "password"; e.currentTarget.setAttribute("aria-pressed", String(on)); e.currentTarget.setAttribute("aria-label", on ? "Hide password" : "Show password"); });
 fetch("/api/security/state").then((r) => r.json()).then((s) => { if (s.state === "lockdown") lockUI(); else if (s.state === "locked") show("The vault is locked until " + new Date(s.lockedUntil).toLocaleString() + "."); }).catch(() => {});
 const post = async (u, b) => { await ready(); const r = await fetch(u, { method: "POST", headers: { "Content-Type": "application/json", "X-Client-Info": info() }, body: JSON.stringify(b) }); return [r, await r.json().catch(() => ({}))]; };
