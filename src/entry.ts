@@ -1,12 +1,13 @@
 // New Worker entry point (wrangler.jsonc "main"). It wraps the existing Worker without changing it:
 //  - every /api/ response that is a sign-in, a failed attempt or a blocked request is written to the append-only access_logs table
 //  - GET /api/security/access-log returns the records, but only for a valid signed-in session
-//  - /api/cards/* (Card Vault) and /api/dns/* (NextDNS) are handled by cards.ts / nextdns.ts, but only after gate() confirmed a valid session
+//  - /api/cards/* (Card Vault), /api/dns/* (NextDNS) and /api/private-ai/* (Private AI) are handled by cards.ts / nextdns.ts / privateai.js, but only after gate() confirmed a valid session
 //    (idle/absolute expiry, lockdown, maintenance hold) and, for every non-GET request, the Origin and the CSRF token
 import worker from "./index";
 import { classify, record, list } from "./accesslog";
 import { handleCards, cardsCleanup } from "./cards";
 import { handleDns } from "./nextdns";
+import { handlePrivateAI, privateAiCleanup } from "./privateai.js";
 import { sha256, same } from "./crypto";
 export { SecurityState } from "./security";
 
@@ -34,6 +35,7 @@ export default {
   async scheduled(e: ScheduledController, env: Env): Promise<void> {
     await worker.scheduled(e, env);
     await cardsCleanup(env).catch((x) => console.error("cards_cleanup_failed", (x as Error).message)); // best effort, never blocks the main cleanup
+    await privateAiCleanup(env).catch((x) => console.error("private_ai_cleanup_failed", (x as Error).message)); // best effort: drops usage counters older than 90 days
   },
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url), p = url.pathname, m = req.method;
@@ -51,6 +53,11 @@ export default {
       const g = await gate(req, env, ctx); if (g instanceof Response) return g;
       try { return await handleDns(req, env, g); }
       catch (e) { console.error("dns_error", (e as Error).message); return deny("server_error", 500); } // never echo details (could contain request data)
+    }
+    if (p === "/api/private-ai" || p.startsWith("/api/private-ai/")) {
+      const g = await gate(req, env, ctx); if (g instanceof Response) return g;
+      try { return await handlePrivateAI(req, env, g, ctx); }
+      catch (e) { console.error("private_ai_error", (e as Error).message); return deny("server_error", 500); } // never echo details (could contain conversation data)
     }
     const res = await worker.fetch(req, env, ctx);
     if (p.startsWith("/api/")) {
