@@ -1,12 +1,13 @@
 // New Worker entry point (wrangler.jsonc "main"). It wraps the existing Worker without changing it:
 //  - every /api/ response that is a sign-in, a failed attempt or a blocked request is written to the append-only access_logs table
 //  - GET /api/security/access-log returns the records, but only for a valid signed-in session
-//  - /api/cards/* (Card Vault) and /api/dns/* (NextDNS) are handled by cards.ts / nextdns.ts, but only after gate() confirmed a valid session
-//    (idle/absolute expiry, lockdown, maintenance hold) and, for every non-GET request, the Origin and the CSRF token
+//  - /api/cards/* (Card Vault), /api/dns/* (NextDNS) and /api/private-ai/* (Private AI, Qwen) are handled by cards.ts / nextdns.ts / qwenchat.js,
+//    but only after gate() confirmed a valid session (idle/absolute expiry, lockdown, maintenance hold) and, for every non-GET request, the Origin and the CSRF token
 import worker from "./index";
 import { classify, record, list } from "./accesslog";
 import { handleCards, cardsCleanup } from "./cards";
 import { handleDns } from "./nextdns";
+import { handleQwenChat } from "./qwenchat.js";
 import { sha256, same } from "./crypto";
 export { SecurityState } from "./security";
 
@@ -51,6 +52,11 @@ export default {
       const g = await gate(req, env, ctx); if (g instanceof Response) return g;
       try { return await handleDns(req, env, g); }
       catch (e) { console.error("dns_error", (e as Error).message); return deny("server_error", 500); } // never echo details (could contain request data)
+    }
+    if (p === "/api/private-ai" || p.startsWith("/api/private-ai/")) {
+      const g = await gate(req, env, ctx); if (g instanceof Response) return g;
+      try { return await handleQwenChat(req, env, g, ctx); }
+      catch { console.error("private_ai_error"); return deny("server_error", 500); } // never log or echo details: they could contain message text
     }
     const res = await worker.fetch(req, env, ctx);
     if (p.startsWith("/api/")) {
