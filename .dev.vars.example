@@ -29,3 +29,11 @@ NEXTDNS_API_KEY_R1=your-nextdns-api-key-router-01
 NEXTDNS_PROFILE_R1=abc123
 NEXTDNS_API_KEY_R2=your-nextdns-api-key-router-02
 NEXTDNS_PROFILE_R2=def456
+
+# Private AI (see docs/PRIVATE_AI_BACKEND.md). All optional.
+# 32 random bytes, base64: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Enables server-side encryption at rest for
+# conversations and settings. Keep a safe copy: without it encrypted conversations cannot be read. Without it, data is stored as plain text.
+PRIVATE_AI_KEY=base64-of-32-random-bytes
+# Your own daily limits (Cloudflare's Workers AI allowance is separate and cannot be read from a Worker). Leave unset for no limit.
+PRIVATE_AI_DAILY_REQUESTS=200
+PRIVATE_AI_DAILY_TOKENS=200000
