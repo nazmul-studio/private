@@ -69,9 +69,10 @@ export const markDisconnected = () => { probeCache = { at: Date.now(), result: {
 
 /* ---------- settings / usage ---------- */
 export async function getSettings() { return normalizeSettings(await json(await request('GET', ENDPOINTS.settings))); }
+/** The server stores no settings and answers 409 "settings_not_persisted" (an ApiError); the caller then applies them to the open tab only. */
 /** @param {Partial<import('./contracts.js').PrivateAISettings>} patch */
 export async function updateSettings(patch) { const r = await request('PUT', ENDPOINTS.settings, { body: patch }); return normalizeSettings(await json(r)); }
-/** Expected: { today: { requests, tokens }, quota: { requests, tokens } | null, status, history: [{ day, requests, tokens }] } */
+/** Expected: { today: { requests, tokens } | null, quota: { requests, tokens } | null, status, history: [{ day, requests, tokens }] }. Nulls mean "unavailable". */
 export async function getUsage() { return json(await request('GET', ENDPOINTS.usage)); }
 
 /* ---------- conversations ---------- */
@@ -86,14 +87,19 @@ export async function deleteChat(id) { await request('DELETE', ENDPOINTS.chat1(i
 
 /* ---------- chat (streaming-ready) ---------- */
 /**
- * Sends a message. Works with either response type:
+ * Sends a message. `messages` is the recent conversation ([{ role, content }], ending with the message being answered): the server
+ * stores nothing, so every request carries the context the model needs. `settings` carries the owner's rules and generation settings.
+ * Works with either response type:
  *  - application/json: { conversationId, title?, userMessageId?, message: { id, content } }
  *  - text/event-stream: lines "data: {json}" with { type: 'meta'|'delta'|'done'|'error', ... }; Workers AI's raw { response: "..." } chunks
  *    and the final "[DONE]" are accepted as well.
  * onEvent receives { type: 'meta', conversationId, userMessageId, messageId, title } and { type: 'delta', text }.
  */
-export async function sendMessage({ conversationId = null, message, personalityId, regenerate = false, editMessageId = null, signal, onEvent = () => {} }) {
-  const r = await request('POST', ENDPOINTS.chat, { body: { conversationId, message, personalityId, regenerate, editMessageId }, signal, accept: 'text/event-stream, application/json' });
+export async function sendMessage({ conversationId = null, message, messages = null, personalityId, settings = null, regenerate = false, editMessageId = null, signal, onEvent = () => {} }) {
+  const body = { conversationId, message, personalityId, regenerate, editMessageId };
+  if (messages) body.messages = messages;
+  if (settings) body.settings = settings;
+  const r = await request('POST', ENDPOINTS.chat, { body, signal, accept: 'text/event-stream, application/json' });
   const ct = r.headers.get('Content-Type') || '';
   if (!ct.includes('text/event-stream') || !r.body) {
     const d = await json(r); const m = d.message || {};
