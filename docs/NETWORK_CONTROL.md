@@ -9,6 +9,13 @@ Sidebar → Wi‑Fi icon. The panel is in English: customers, their devices (MAC
 - If the vault cannot be reached, the router keeps the last list (nobody gets unblocked or blocked by accident).
 - The router key is generated in the panel (Router tab), shown once, and only its SHA-256 is stored (`net_router`). Generating a new key disables the old one.
 
+## Open Wi‑Fi and the new-user page
+- Customers with fee 0 are free connections (your own phone, TV): they never expire.
+- Settings → "Block unknown devices": devices whose MAC is not added to any customer get no internet, and any web page shows the Bangla new-user page ("আপনি এখনো অনুমতি পাননি", with the contact number). Customers with an unpaid bill still see the billing page. Applies within a minute; off by default.
+- Add your own devices as free customers before turning it on. The router's own page (192.168.1.1) stays reachable for everyone.
+- To make the Wi‑Fi open: router page → Network → Wireless → Edit → Wireless Security → Encryption "No Encryption" → Save → Save & Apply.
+- Router side: nftables sets `known` (all registered MACs) and `guard` (holds `br-lan` only while the switch is on); unknown devices' port 80 goes to the new-user page on port 8082. MAC addresses can be spoofed, so this is a deterrent, not strong security.
+
 ## Setup
 1. Merge and deploy (Workers Builds deploys on push to `main`). The tables are created automatically on first use; `npm run migrate` applies the same `migrations/0011_network.sql` if you prefer.
 2. Vault → Network Control → Router → "Generate router key & install command". The key is shown once, with two ways to install:
