@@ -3,11 +3,11 @@
 // handleNetRouter() /api/net/router/*   called by the OpenWrt router itself with its router key (no browser session).
 // The router sits behind CGNAT, so the Worker never connects to it: the router pulls the list three times a minute (one full sync + two quick polls) and pushes its DHCP leases on the full sync.
 import { hmacHex, rand, sha256, same } from "./crypto";
-import { customerStatus, requiredMonth, dhakaNow, addMonths, monthDiff, validCustomer, parseLeases, cleanText, escHtml, normMac, extendBy, bnDateTime } from "./netpolicy.js";
+import { customerStatus, requiredMonth, dhakaNow, addMonths, addMonthsMs, monthDiff, validCustomer, parseLeases, cleanText, escHtml, normMac, extendBy, bnDateTime, EXPIRE_MIN, EXPIRE_MAX } from "./netpolicy.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Env = any;
-type Cust = { id: number; name: string; phone: string | null; package: string | null; fee: number; paid_through: string; enabled: number; manual_block: number; note: string | null; created_at: number; updated_at: number; extend_until: number | null };
+type Cust = { id: number; name: string; phone: string | null; package: string | null; fee: number; paid_through: string; enabled: number; manual_block: number; note: string | null; created_at: number; updated_at: number; extend_until: number | null; expire_at: number | null };
 type Settings = { due_day: number; title: string; message: string; pay_info: string; block_unknown: number; new_title: string; new_message: string; contact: string };
 const H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const T = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -52,19 +52,21 @@ async function ensureSchema(env: Env) {
   await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
   schemaOk = true;
 }
-// extend_until (extra time given by hand) was added after 0011; add the column on first use so no migration has to be run.
+// extend_until (extra time given by hand) and expire_at (fixed expiry moment) were added after 0011; add the columns on first use so no migration has to be run.
 let extOk = false;
 async function ensureExtend(env: Env) {
   if (extOk) return;
   try { await env.DB.prepare("SELECT extend_until FROM net_customers LIMIT 1").first(); }
   catch { await env.DB.prepare("ALTER TABLE net_customers ADD COLUMN extend_until INTEGER").run().catch(() => undefined); }
+  try { await env.DB.prepare("SELECT expire_at FROM net_customers LIMIT 1").first(); }
+  catch { await env.DB.prepare("ALTER TABLE net_customers ADD COLUMN expire_at INTEGER").run().catch(() => undefined); }
   extOk = true;
 }
 
-type DevRow = { mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number; extend_until: number | null };
-const devRows = async (env: Env): Promise<DevRow[]> => (await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block, c.extend_until FROM net_devices d JOIN net_customers c ON c.id=d.customer_id ORDER BY d.mac").all()).results as DevRow[];
+type DevRow = { mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number; extend_until: number | null; expire_at: number | null };
+const devRows = async (env: Env): Promise<DevRow[]> => (await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block, c.extend_until, c.expire_at FROM net_devices d JOIN net_customers c ON c.id=d.customer_id ORDER BY d.mac").all()).results as DevRow[];
 
-// Every MAC that must not get internet right now (same rule as customerStatus, including extra time).
+// Every MAC that must not get internet right now (same rule as customerStatus, including extra time and fixed expiry).
 const blockedMacs = (rows: DevRow[], now: number, dueDay: number): string[] => rows.filter((r) => customerStatus(r, now, dueDay).blocked).map((r) => r.mac);
 
 // Lines for the router's Bangla pages. All text is HTML-escaped and free of "|", ";" and newlines.
@@ -75,17 +77,21 @@ const bn = (n: number | string) => String(n).replace(/[0-9]/g, (d) => BN_DIGITS[
 const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 const bnYm = (ym: string) => { const [y, m] = ym.split("-").map(Number); return `${BN_MONTHS[m - 1]} ${bn(y)}`; };
 const field = (v: string) => escHtml(v).replace(/[|\r\n;]/g, " ");
-const untilText = (off: number | null) => (off == null ? "" : bnDateTime(off - 60e3));
+// "Net on until": the last minute for the monthly rule (off - 1 min), exactly the chosen moment for a fixed expiry.
+const untilText = (off: number | null, fixed = 0) => (off == null ? "" : bnDateTime(fixed ? off : off - 60e3));
 function billLines(rows: DevRow[], now: number, dueDay: number): string[] {
   const out: string[] = [];
   for (const r of rows) {
     const st = customerStatus(r, now, dueDay);
-    if (!st.blocked) { out.push(`A ${r.mac}|${field(r.name)}|${field(untilText(st.off_at))}|${st.extended ? 1 : 0}`); continue; }
+    if (!st.blocked) { out.push(`A ${r.mac}|${field(r.name)}|${field(untilText(st.off_at, st.fixed))}|${st.extended ? 1 : 0}`); continue; }
+    const free = Number(r.fee) === 0, behind = free ? 0 : st.behind; // a free customer with an expired fixed time owes nothing: the bill page just says the connection is off
     const months: string[] = [];
-    for (let i = 1; i <= Math.min(st.behind, 12); i++) months.push(`${bnYm(addMonths(r.paid_through, i))} – ৳${bn(r.fee)}`);
-    if (st.behind > 12) months.push(`আরও ${bn(st.behind - 12)} মাস`);
-    const off = st.status === "expired" && st.off_at ? field(untilText(st.off_at)) : "";
-    out.push(`D ${r.mac}|${field(r.name)}|${bn(st.behind * r.fee)}|${bn(st.behind)}|${bn(r.fee)}|${months.map(field).join(";")}|${st.status}|${off}`);
+    // monthly rule: the months after paid_through; fixed expiry: the latest months up to the current one
+    const from = st.fixed ? addMonths(dhakaNow(now).ym, -Math.min(behind, 12)) : r.paid_through;
+    for (let i = 1; i <= Math.min(behind, 12); i++) months.push(`${bnYm(addMonths(from, i))} – ৳${bn(r.fee)}`);
+    if (behind > 12) months.push(`আরও ${bn(behind - 12)} মাস`);
+    const off = st.status === "expired" && st.off_at ? field(untilText(st.off_at, st.fixed)) : "";
+    out.push(`D ${r.mac}|${field(r.name)}|${bn(behind * r.fee)}|${bn(behind)}|${bn(r.fee)}|${months.map(field).join(";")}|${st.status}|${off}`);
   }
   return out;
 }
@@ -112,52 +118,71 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
     for (const d of ds.results as { mac: string; customer_id: number; label: string | null }[]) { const l = devs.get(d.customer_id) ?? []; l.push({ mac: d.mac, label: d.label }); devs.set(d.customer_id, l); }
     const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], ...customerStatus(c, now, s.due_day) }));
     const owner = new Map<string, string>(); for (const c of customers) for (const d of c.devices) owner.set(d.mac, c.name);
-    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null })) });
+    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day), ms: now }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null })) });
   }
 
   if (p === "/api/net/customers" && m === "POST") {
     const r = validCustomer(await body()); if (r.bad) return bad(r.bad); const v = r.v!;
     if ((((await env.DB.prepare("SELECT COUNT(*) n FROM net_customers").first()) as { n: number }).n) >= 500) return json({ error: "limit" }, 409);
     for (const d of v.devices) if (await env.DB.prepare("SELECT 1 FROM net_devices WHERE mac=?").bind(d.mac).first()) return json({ error: "mac_taken", mac: d.mac }, 409);
-    const ins = await env.DB.prepare("INSERT INTO net_customers(name,phone,package,fee,paid_through,enabled,manual_block,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(v.name, v.phone || null, v.package || null, v.fee, v.paid_through, v.enabled, v.manual_block, v.note || null, now, now).run();
+    const ins = await env.DB.prepare("INSERT INTO net_customers(name,phone,package,fee,paid_through,enabled,manual_block,note,expire_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(v.name, v.phone || null, v.package || null, v.fee, v.paid_through, v.enabled, v.manual_block, v.note || null, v.expire_at ?? null, now, now).run();
     const id = Number(ins.meta.last_row_id);
     await env.DB.batch([...v.devices.map((d: { mac: string; label: string }) => env.DB.prepare("INSERT INTO net_devices(mac,customer_id,label,created_at) VALUES(?,?,?,?)").bind(d.mac, id, d.label || null, now)), audit("customer_add", String(id))]);
     return json({ ok: true, id });
   }
 
-  const cm = /^\/api\/net\/customers\/(\d{1,9})(\/pay|\/extend)?$/.exec(p);
+  const cm = /^\/api\/net\/customers\/(\d{1,9})(\/pay|\/extend|\/expiry)?$/.exec(p);
   if (cm) {
     const id = Number(cm[1]), c = (await env.DB.prepare("SELECT * FROM net_customers WHERE id=?").bind(id).first()) as Cust | null;
     if (!c) return json({ error: "not_found" }, 404);
+    // Exact net-off moment: { at } sets it, { add } moves it by +/- minutes, { clear: true } goes back to the monthly rule. Works for every customer (also fee 0 = trial).
+    // A moment in the past turns the net off within about 20 seconds. Setting an exact moment replaces any extra time.
+    if (cm[2] === "/expiry" && m === "POST") {
+      const b = await body(), s = await settings(env), st = customerStatus(c, now, s.due_day);
+      let at: number | null;
+      if (b.clear === true) at = null;
+      else if (b.at !== undefined) { at = Math.round(Number(b.at)); if (!Number.isFinite(at) || at < EXPIRE_MIN || at > EXPIRE_MAX) return bad("at"); }
+      else {
+        const mins = Number(b.add); if (!Number.isInteger(mins) || mins === 0 || Math.abs(mins) > 366 * 1440) return bad("add");
+        const cur = st.off_at ?? now; at = (mins > 0 ? Math.max(cur, now) : cur) + mins * 60e3; // adding: from the off time (or now if already off); reducing: from the off time
+        if (at < EXPIRE_MIN || at > EXPIRE_MAX) return bad("add");
+      }
+      await env.DB.batch([env.DB.prepare("UPDATE net_customers SET expire_at=?, extend_until=?, updated_at=? WHERE id=?").bind(at, at === null ? c.extend_until : null, now, id), audit(at === null ? "expiry_clear" : "expiry_set", String(id))]);
+      return json({ ok: true, expire_at: at, ...customerStatus({ ...c, expire_at: at, extend_until: at === null ? c.extend_until : null }, now, s.due_day) });
+    }
     if (cm[2] === "/extend" && m === "POST") { // extra time without payment: { days } adds days, { until } sets a moment, { clear: true } removes it
       const b = await body(), s = await settings(env);
       let until: number | null;
       if (b.clear === true) until = null;
       else if (b.until !== undefined) { until = Number(b.until); if (!Number.isFinite(until) || until <= now || until > now + 400 * 86400e3) return bad("until"); until = Math.round(until); }
       else { const days = Number(b.days); if (!Number.isInteger(days) || days < 1 || days > 90) return bad("days"); until = extendBy({ ...c, extend_until: c.extend_until }, now, s.due_day, days); }
-      if (Number(c.fee) === 0) return bad("fee");
+      if (Number(c.fee) === 0 && !c.expire_at) return bad("fee");
       await env.DB.batch([env.DB.prepare("UPDATE net_customers SET extend_until=?, updated_at=? WHERE id=?").bind(until, now, id), audit(until ? "extend" : "extend_clear", String(id))]);
       return json({ ok: true, ...customerStatus({ ...c, extend_until: until }, now, s.due_day) });
     }
-    if (cm[2] === "/pay" && m === "POST") { // record a cash payment: extends paid_through by N months
+    if (cm[2] === "/pay" && m === "POST") { // record a cash payment: extends paid_through (and a fixed expiry) by N months
       const b = await body(), months = Number(b.months ?? 1), amount = b.amount === undefined || b.amount === "" ? c.fee * months : Number(b.amount);
       if (!Number.isInteger(months) || months < 1 || months > 24) return bad("months");
       if (!Number.isInteger(amount) || amount < 0 || amount > 10000000) return bad("amount");
       // A customer more than a year behind starts again from last month instead of paying off every old month.
       const s = await settings(env), req0 = requiredMonth(now, s.due_day);
       const base = monthDiff(req0, c.paid_through) > 12 ? addMonths(req0, -1) : c.paid_through, to = addMonths(base, months);
+      // Fixed expiry: the net runs N months further, counted from the current expiry (or from now if it has already passed).
+      const newExp = c.expire_at ? addMonthsMs(Math.max(Number(c.expire_at), now), months) : null;
       await env.DB.batch([
-        env.DB.prepare("UPDATE net_customers SET paid_through=?, updated_at=? WHERE id=?").bind(to, now, id),
+        env.DB.prepare("UPDATE net_customers SET paid_through=?, expire_at=?, extend_until=?, updated_at=? WHERE id=?").bind(to, newExp ?? c.expire_at ?? null, newExp ? null : c.extend_until, now, id),
         env.DB.prepare("INSERT INTO net_payments(customer_id,customer_name,months,amount,from_month,to_month,note,at,session) VALUES(?,?,?,?,?,?,?,?,?)").bind(id, c.name, months, amount, addMonths(base, 1), to, cleanText(b.note, 120) || null, now, a.sh.slice(0, 12)),
         audit("payment", String(id)),
       ]);
-      return json({ ok: true, paid_through: to });
+      return json({ ok: true, paid_through: to, expire_at: newExp });
     }
     if (!cm[2] && m === "PUT") {
       const r = validCustomer(await body()); if (r.bad) return bad(r.bad); const v = r.v!;
       for (const d of v.devices) { const o = (await env.DB.prepare("SELECT customer_id FROM net_devices WHERE mac=?").bind(d.mac).first()) as { customer_id: number } | null; if (o && o.customer_id !== id) return json({ error: "mac_taken", mac: d.mac }, 409); }
+      // expire_at absent in the request = keep the stored value; a new exact moment replaces any extra time.
+      const exp = v.expire_at === undefined ? (c.expire_at ?? null) : v.expire_at, ext = v.expire_at != null && v.expire_at !== c.expire_at ? null : c.extend_until;
       await env.DB.batch([
-        env.DB.prepare("UPDATE net_customers SET name=?, phone=?, package=?, fee=?, paid_through=?, enabled=?, manual_block=?, note=?, updated_at=? WHERE id=?").bind(v.name, v.phone || null, v.package || null, v.fee, v.paid_through, v.enabled, v.manual_block, v.note || null, now, id),
+        env.DB.prepare("UPDATE net_customers SET name=?, phone=?, package=?, fee=?, paid_through=?, enabled=?, manual_block=?, note=?, expire_at=?, extend_until=?, updated_at=? WHERE id=?").bind(v.name, v.phone || null, v.package || null, v.fee, v.paid_through, v.enabled, v.manual_block, v.note || null, exp, ext, now, id),
         env.DB.prepare("DELETE FROM net_devices WHERE customer_id=?").bind(id),
         ...v.devices.map((d: { mac: string; label: string }) => env.DB.prepare("INSERT INTO net_devices(mac,customer_id,label,created_at) VALUES(?,?,?,?)").bind(d.mac, id, d.label || null, now)),
         audit("customer_edit", String(id)),
@@ -226,7 +251,8 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   // The quick poll sends no leases and writes nothing to the database, it only returns the lists, so a Block/Unblock from the panel
   // reaches the router within about 20 seconds without extra database writes.
   // Answer: "OK <blocked count> <block unknown 0|1>", then "B <mac>" per blocked device, "K <mac>" per registered device
-  // "D ..." per blocked device with its bill and "A ..." per device with internet (see billLines).
+  // "D ..." per blocked device with its bill and "A ..." per device with internet (see billLines),
+  // "X <mac> <epoch seconds>" per device with internet that has an end moment: the router blocks it itself at that second even if the vault is unreachable.
   // Blocked registered devices see the billing page; with block_unknown=1, devices not registered at all see the new-user page.
   if (p === "/api/net/router/sync" && m === "POST") {
     if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
@@ -235,13 +261,14 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
     const s = await settings(env), rows = await devRows(env), macs = blockedMacs(rows, now, s.due_day);
     const known = rows.map((r) => r.mac);
     const bills = billLines(rows, now, s.due_day);
+    const ends = rows.flatMap((r) => { const st = customerStatus(r, now, s.due_day); return !st.blocked && st.off_at ? [`X ${r.mac} ${Math.floor(st.off_at / 1000)}`] : []; });
     if (!fast) await env.DB.batch([
       ...leases.map((l) => env.DB.prepare("INSERT INTO net_seen(mac,ip,host,last_seen) VALUES(?,?,?,?) ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, host=CASE WHEN excluded.host<>'' THEN excluded.host ELSE net_seen.host END, last_seen=excluded.last_seen").bind(l.mac, l.ip, l.host, now)),
       env.DB.prepare("UPDATE net_router SET last_sync=?, last_count=? WHERE id=1").bind(now, macs.length),
     ]);
     // "N" due notice and "C" payment info/contact (HTML for the bill page), "PB" / "PN" the full billing and new-user pages, each on one line.
     const texts = `N ${noticeHtml(s)}\nC ${payContactHtml(s)}\nPB ${oneLine(portalPage(s))}\nPN ${oneLine(newUserPage(s))}\n`;
-    return text(`OK ${macs.length} ${s.block_unknown}\n${macs.map((x) => `B ${x}\n`).join("")}${known.map((x) => `K ${x}\n`).join("")}${bills.map((x) => x + "\n").join("")}${texts}`);
+    return text(`OK ${macs.length} ${s.block_unknown}\n${macs.map((x) => `B ${x}\n`).join("")}${known.map((x) => `K ${x}\n`).join("")}${bills.map((x) => x + "\n").join("")}${ends.map((x) => x + "\n").join("")}${texts}`);
   }
 
   // One-time installer: wget -qO- "<origin>/api/net/router/install?k=<key>" | sh
@@ -396,12 +423,29 @@ cat > /usr/bin/netctl-sync <<'NETCTL_EOF'
 # "netctl-sync fast" is the quick poll (no leases sent): it only refreshes the lists, so a Block from the panel reaches the router within seconds.
 . /etc/netctl/config
 nft list set inet netctl guard >/dev/null 2>&1 || { nft delete table inet netctl 2>/dev/null; nft -f /etc/netctl/netctl.nft; }
+# kick MAC: disconnect a device from the Wi-Fi once (it reconnects at once, finds itself blocked and its phone shows the sign-in page).
+kick() {
+  IP=$(awk -v m="$1" 'tolower($2)==m {print $3; exit}' /tmp/dhcp.leases 2>/dev/null)
+  if [ -n "$IP" ] && command -v conntrack >/dev/null 2>&1; then conntrack -D -s "$IP" >/dev/null 2>&1; fi
+  for H in $(ubus list 'hostapd.*' 2>/dev/null); do ubus call "$H" del_client '{"addr":"'"$1"'","reason":3,"deauth":true,"ban_time":0}' >/dev/null 2>&1; done
+}
+# localexp: exact-time safety. /tmp/netctl.exp holds "mac epoch" per device with an end moment (sent by the vault). When that second has passed the
+# device is blocked here, even if the vault cannot be reached. Skipped while the router clock is not set yet (before 2023).
+localexp() {
+  [ -s /tmp/netctl.exp ] || return 0
+  NOW=$(date +%s); [ "$NOW" -gt 1700000000 ] || return 0
+  while read -r M E; do
+    [ -n "$M" ] && [ "$E" -le "$NOW" ] 2>/dev/null || continue
+    grep -qx "$M" /tmp/netctl.lk 2>/dev/null && continue
+    if nft "add element inet netctl blocked { $M }" 2>/dev/null; then echo "$M" >> /tmp/netctl.lk; kick "$M"; fi
+  done < /tmp/netctl.exp
+}
 Q=""; W=25
 if [ "$1" = "fast" ]; then L=/tmp/netctl.empty; : > "$L"; Q="&fast=1"; W=10; else L=/tmp/dhcp.leases; [ -f "$L" ] || : > "$L"; fi
 R=/tmp/netctl.resp
 rm -f "$R"
-wget -q -T "$W" -O "$R" --post-file="$L" "$URL/api/net/router/sync?k=$KEY$Q" || { echo "$(date) unreachable" > /tmp/netctl.last; exit 0; }
-[ "$(head -n 1 "$R" | cut -d' ' -f1)" = "OK" ] || { echo "$(date) bad answer: $(head -n 1 "$R")" > /tmp/netctl.last; exit 0; }
+wget -q -T "$W" -O "$R" --post-file="$L" "$URL/api/net/router/sync?k=$KEY$Q" || { echo "$(date) unreachable" > /tmp/netctl.last; localexp; exit 0; }
+[ "$(head -n 1 "$R" | cut -d' ' -f1)" = "OK" ] || { echo "$(date) bad answer: $(head -n 1 "$R")" > /tmp/netctl.last; localexp; exit 0; }
 B=$(grep -E '^B ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | tr '\\n' ',' | sed 's/,$//')
 K=$(grep -E '^K ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | tr '\\n' ',' | sed 's/,$//')
 S=$(head -n 1 "$R" | cut -d' ' -f3)
@@ -413,6 +457,7 @@ S=$(head -n 1 "$R" | cut -d' ' -f3)
 } > /tmp/netctl.cmd
 grep '^D ' "$R" | cut -c3- > /tmp/netctl.bills.new; mv /tmp/netctl.bills.new /tmp/netctl.bills
 grep '^A ' "$R" | cut -c3- > /tmp/netctl.active.new; mv /tmp/netctl.active.new /tmp/netctl.active
+grep '^X ' "$R" | cut -c3- > /tmp/netctl.exp.new; mv /tmp/netctl.exp.new /tmp/netctl.exp
 # Texts edited in the vault: notice + payment info live in /tmp (read by the bill page); the two full pages are rewritten only when they
 # changed (flash is not written every minute). An answer without these lines (older vault) leaves everything as it is.
 if grep -q '^N ' "$R"; then grep '^N ' "$R" | head -n 1 | cut -c3- > /tmp/netctl.notice.new; mv /tmp/netctl.notice.new /tmp/netctl.notice; fi
@@ -422,16 +467,12 @@ grep '^PB ' "$R" | head -n 1 | cut -c4- > /tmp/netctl.pb.new; put /tmp/netctl.pb
 grep '^PN ' "$R" | head -n 1 | cut -c4- > /tmp/netctl.pn.new; put /tmp/netctl.pn.new /www-netctl-new/index.html
 if nft -f /tmp/netctl.cmd; then
   echo "$(date) ok, blocked: $(head -n 1 "$R" | cut -d' ' -f2), block unknown: $S" > /tmp/netctl.last
-  # A device that has just been blocked is disconnected from the Wi-Fi once. It reconnects at once (already blocked), and the phone then
-  # runs its Wi-Fi sign-in check, so the billing page shows up immediately instead of the phone still saying "connected" until the user
-  # toggles Wi-Fi. The first run after a reboot only remembers the list (nobody is disconnected). Needs hostapd (normal OpenWrt Wi-Fi).
+  rm -f /tmp/netctl.lk
+  # A device that has just been blocked is disconnected from the Wi-Fi once, so the phone shows the billing page at once instead of still
+  # saying "connected" until the user toggles Wi-Fi. The first run after a reboot only remembers the list (nobody is disconnected).
   grep -E '^B ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | sort > /tmp/netctl.blocked.new
   if [ -f /tmp/netctl.blocked ]; then
-    for M in $(grep -vxFf /tmp/netctl.blocked /tmp/netctl.blocked.new); do
-      IP=$(awk -v m="$M" 'tolower($2)==m {print $3; exit}' /tmp/dhcp.leases 2>/dev/null)
-      if [ -n "$IP" ] && command -v conntrack >/dev/null 2>&1; then conntrack -D -s "$IP" >/dev/null 2>&1; fi
-      for H in $(ubus list 'hostapd.*' 2>/dev/null); do ubus call "$H" del_client '{"addr":"'"$M"'","reason":3,"deauth":true,"ban_time":0}' >/dev/null 2>&1; done
-    done
+    for M in $(grep -vxFf /tmp/netctl.blocked /tmp/netctl.blocked.new); do kick "$M"; done
   fi
   mv /tmp/netctl.blocked.new /tmp/netctl.blocked
 fi
