@@ -1,6 +1,6 @@
 # Network Control (home ISP billing + router blocking)
 
-Sidebar → Wi‑Fi icon. Customers, their devices (MAC), monthly fee and "টাকা পেয়েছি" (cash received). On the due day (default the 10th, Bangladesh time) every customer who has not paid the current month is blocked automatically. Blocked phones get no internet; any web page they open shows a Bangla notice page served by the router ("আপনার প্যাকেজের মেয়াদ শেষ").
+Sidebar → Wi‑Fi icon. The panel is in English: customers, their devices (MAC), monthly fee and "Mark paid" (cash received). On the due day (default the 10th, Bangladesh time) every customer who has not paid the current month is blocked automatically. Blocked phones get no internet; any web page they open shows a notice page served by the router. Only this customer-facing notice page is in Bangla (default title "আপনার প্যাকেজের মেয়াদ শেষ"); edit its text in Settings.
 
 ## How it works
 - Router: Xiaomi Mi Router 4C on OpenWrt 23.05+. It is behind CGNAT, so the vault never connects to it.
@@ -11,9 +11,11 @@ Sidebar → Wi‑Fi icon. Customers, their devices (MAC), monthly fee and "ট�
 
 ## Setup
 1. Merge and deploy (Workers Builds deploys on push to `main`). The tables are created automatically on first use; `npm run migrate` applies the same `migrations/0011_network.sql` if you prefer.
-2. Vault → Network Control → Router → "Router key ও install কমান্ড বানান". Copy the command.
-3. Phone on the router's Wi‑Fi, Termux: `ssh root@192.168.1.1`, paste the command, Enter. It ends with "Done".
-4. Within 1–2 minutes the panel shows the router as connected and the Devices tab lists phones; add customers from there.
+2. Vault → Network Control → Router → "Generate router key & install command". The key is shown once, with two ways to install:
+   - **A) Startup line, no app needed:** open the router page `192.168.1.1` (phone or TV browser) → System → Startup → Local Startup, paste the line above `exit 0`, Save, then System → Reboot. The line waits 60 s for internet, then installs (log: `/tmp/netctl-install.log`). Leave it there; the installer is safe to re-run on every boot.
+   - **B) SSH:** any SSH app (Termux, ConnectBot, JuiceSSH) → `root@192.168.1.1`, paste the command. It ends with "Done".
+3. Within 1–3 minutes the panel shows the router as connected and the Devices tab lists phones; add customers from there.
+4. After changing the notice page text, reboot the router (setup A) or run the command again (setup B).
 
 Rules for it to work: every user must be on the Xiaomi (OpenWrt) Wi‑Fi, and each phone must use its device MAC for this Wi‑Fi (Android: Wi‑Fi → network → Privacy → "Use device MAC"; iPhone: turn off "Private Wi‑Fi Address").
 
