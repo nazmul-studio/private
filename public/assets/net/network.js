@@ -1,0 +1,206 @@
+/**
+ * NETWORK CONTROL: customers, monthly cash billing and router blocking (Xiaomi 4C on OpenWrt).
+ * The router pulls the blocked list from /api/net/router/sync every minute, so changes here reach it within about a minute.
+ * Every dynamic value is HTML-escaped; no inline styles or handlers (the site CSP forbids them).
+ */
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ym = (s) => { if (!s) return '-'; const [y, m] = s.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+const addM = (s, n) => { const [y, m] = s.split('-').map(Number); const t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; };
+const ago = (ms) => { if (!ms) return 'never'; const s = Math.round((Date.now() - ms) / 1000); if (s < 90) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} days ago`; };
+const ST = { active: 'Active', expired: 'Expired', blocked: 'Blocked', disabled: 'Disabled' };
+const ERR = { mac_taken: 'This MAC already belongs to another customer', invalid: 'Invalid data', rate_limited: 'Too many requests, try again shortly', limit: 'Maximum 500 customers', not_found: 'Not found' };
+const FIELD = { name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info' };
+
+class NetworkControl {
+  constructor(host) { this.host = host; this.csrf = ''; this.d = null; this.tab = 'customers'; this.q = ''; this.filter = 'all'; this.modal = null; this.key = null; }
+  async api(path, method = 'GET', body) {
+    const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': this.csrf }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (r.status === 401 || r.status === 423) { location.href = '/'; throw new Error('auth'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || 'error'); e.j = j; throw e; }
+    return j;
+  }
+  toast(msg, err = false) { document.querySelector('.nc-toast')?.remove(); const t = document.createElement('div'); t.className = 'nc-toast' + (err ? ' err' : ''); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+  fail(e) { const j = e.j || {}; this.toast(j.error === 'invalid' ? `${FIELD[j.field] || j.field} is invalid` : j.error === 'mac_taken' ? `${ERR.mac_taken}: ${j.mac}` : ERR[j.error] || 'Something went wrong, please try again', true); }
+  async init() {
+    if (!this.bound) { this.host.addEventListener('click', (e) => this.onClick(e)); this.host.addEventListener('input', (e) => this.onInput(e)); this.bound = true; }
+    const me = await fetch('/api/auth/me', { credentials: 'same-origin' }); const d = await me.json().catch(() => ({}));
+    if (!me.ok || !d.csrf) { this.host.innerHTML = '<div class="nc-card nc-empty">Sign in again.</div>'; return; }
+    this.csrf = d.csrf; await this.load();
+  }
+  async load() {
+    try { this.d = await this.api('/api/net/state'); }
+    catch (e) { this.host.innerHTML = `<div class="nc nc-card nc-empty">Network Control could not load. Check that the database migration (0011_network.sql) has run.</div>`; return; }
+    this.render();
+  }
+  counts() { const c = { active: 0, expired: 0, blocked: 0 }; for (const x of this.d.customers) c[x.status === 'active' ? 'active' : x.status === 'expired' ? 'expired' : 'blocked']++; return c; }
+  render() {
+    const d = this.d, c = this.counts(), r = d.router;
+    const online = r && r.last_sync && Date.now() - r.last_sync < 5 * 60e3;
+    const tabs = [['customers', 'Customers'], ['devices', 'Devices'], ['payments', 'Payments'], ['router', 'Router'], ['settings', 'Settings']];
+    this.host.innerHTML = `<div class="nc">
+      <div class="nc-card nc-head"><div><h2 class="nc-title">Network Control</h2>
+        <div class="nc-sub">Router: ${r ? (online ? '🟢 Connected' : '🔴 Offline') + ` · last sync ${esc(ago(r.last_sync))}` : 'not set up yet'} · unpaid customers are blocked automatically on day ${esc(d.settings.due_day)} of each month</div></div>
+        <button class="nc-btn pri" data-act="add">+ New customer</button></div>
+      <div class="nc-stats">
+        <div class="nc-stat"><b>${c.active}</b>Active</div><div class="nc-stat"><b>${c.expired}</b>Expired</div>
+        <div class="nc-stat"><b>${c.blocked}</b>Blocked/Off</div><div class="nc-stat"><b>৳${esc(d.month?.total ?? 0)}</b>Collected this month</div></div>
+      <div class="nc-tabs">${tabs.map(([k, l]) => `<button class="nc-tab ${this.tab === k ? 'on' : ''}" data-tab-nc="${k}">${l}</button>`).join('')}</div>
+      <div id="nc-body">${this.body()}</div></div>`;
+    if (this.tab === 'payments') this.loadPayments();
+  }
+  body() { return ({ customers: () => this.vCustomers(), devices: () => this.vDevices(), payments: () => '<div class="nc-card nc-empty" id="nc-pay">Loading…</div>', router: () => this.vRouter(), settings: () => this.vSettings() })[this.tab](); }
+  vCustomers() {
+    const q = this.q.toLowerCase(), list = this.d.customers.filter((x) => (this.filter === 'all' || (this.filter === 'due' ? x.status !== 'active' : x.status === 'active')) && (!q || x.name.toLowerCase().includes(q) || (x.phone || '').includes(q) || x.devices.some((v) => v.mac.includes(q))));
+    const flt = [['all', 'All'], ['due', 'Due/Blocked'], ['ok', 'Active']];
+    return `<div class="nc-list"><div class="nc-row"><input class="nc-in nc-grow" data-q placeholder="Search by name, phone or MAC" value="${esc(this.q)}">
+      ${flt.map(([k, l]) => `<button class="nc-tab ${this.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div>
+      ${list.length ? list.map((x) => this.custCard(x)).join('') : `<div class="nc-card nc-empty">${this.d.customers.length ? 'No matches' : 'No customers yet. Tap "+ New customer".'}</div>`}</div>`;
+  }
+  custCard(x) {
+    const due = x.behind > 0 ? ` · ${x.behind} month(s) due (৳${x.behind * x.fee})` : '';
+    return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
+      <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}৳${esc(x.fee)}/month</div>
+      <div class="nc-sub">Paid through ${esc(ym(x.paid_through))}${esc(due)}</div>
+      <div>${x.devices.length ? x.devices.map((v) => `<div class="nc-mac">${esc(v.mac)}${v.label ? ' · ' + esc(v.label) : ''}</div>`).join('') : '<div class="nc-sub">⚠️ No devices, so blocking will not work</div>'}</div>
+      <div class="nc-row"><button class="nc-btn ok" data-act="pay" data-id="${x.id}">Mark paid</button><button class="nc-btn" data-act="edit" data-id="${x.id}">Edit</button>
+      <button class="nc-btn ${x.manual_block ? '' : 'bad'}" data-act="block" data-id="${x.id}">${x.manual_block ? 'Unblock' : 'Block'}</button></div></div>`;
+  }
+  vDevices() {
+    const s = this.d.seen;
+    return `<div class="nc-list"><div class="nc-card nc-sub">Devices seen on the router in the last 30 days. A device that is not assigned to a customer is never blocked.</div>
+      ${s.length ? s.map((v) => `<div class="nc-card nc-row"><div class="nc-grow"><div class="nc-name">${esc(v.host || 'Unnamed device')}</div><div class="nc-mac">${esc(v.mac)} · ${esc(v.ip)} · ${esc(ago(v.last_seen))}</div>
+        <div class="nc-sub">${v.owner ? 'Customer: ' + esc(v.owner) : '⚠️ Not assigned'}</div></div>${v.owner ? '' : `<button class="nc-btn" data-act="add" data-mac="${esc(v.mac)}" data-host="${esc(v.host)}">Add as customer</button>`}</div>`).join('') : '<div class="nc-card nc-empty">The router has not reported yet. Set it up in the Router tab first.</div>'}</div>`;
+  }
+  async loadPayments() {
+    try { const j = await this.api('/api/net/payments'); const el = this.host.querySelector('#nc-pay'); if (!el) return;
+      el.outerHTML = j.payments.length ? `<div class="nc-list">${j.payments.map((p) => `<div class="nc-card nc-row"><div class="nc-grow"><div class="nc-name">${esc(p.customer_name)} · ৳${esc(p.amount)}</div>
+        <div class="nc-sub">${esc(ym(p.from_month))}${p.months > 1 ? ' – ' + esc(ym(p.to_month)) : ''} · ${esc(new Date(p.at).toLocaleString('en-GB'))}${p.note ? ' · ' + esc(p.note) : ''}</div></div></div>`).join('')}</div>` : '<div class="nc-card nc-empty">No payments yet</div>';
+    } catch (e) { this.fail(e); }
+  }
+  vRouter() {
+    const r = this.d.router, k = this.key, boot = k ? `(sleep 60; ${k}) > /tmp/netctl-install.log 2>&1 &` : '';
+    return `<div class="nc-list"><div class="nc-card nc-item"><div class="nc-name">Router connection</div>
+      <div class="nc-sub">${r ? `Router key ••••${esc(r.token_hint)} · last sync ${esc(ago(r.last_sync))}${r.last_count != null ? ` · ${esc(r.last_count)} device(s) blocked now` : ''}` : 'No router key yet.'}</div>
+      ${k ? `<div class="nc-sub">Copy one of these now. The key is shown only once.</div>
+        <div class="nc-name">A) Startup line (no app needed, uses the router web page)</div><div class="nc-code">${esc(boot)}</div>
+        <div class="nc-row"><button class="nc-btn pri" data-act="copy" data-which="boot">Copy startup line</button></div>
+        <div class="nc-name">B) SSH command (Termux, ConnectBot, JuiceSSH)</div><div class="nc-code">${esc(k)}</div>
+        <div class="nc-row"><button class="nc-btn" data-act="copy" data-which="ssh">Copy SSH command</button></div>` : ''}
+      <div class="nc-row"><button class="nc-btn ${r ? '' : 'pri'}" data-act="key">${r ? 'Generate new key & install command' : 'Generate router key & install command'}</button></div>
+      ${r ? '<div class="nc-sub">A new key disables the current setup. Replace the startup line (or run the SSH command again) with the new one.</div>' : ''}</div>
+      <div class="nc-card"><div class="nc-name">Setup A: from the router web page (no Termux)</div><ol class="nc-steps">
+        <li>Connect a phone or TV to the Xiaomi (OpenWrt) router and open <span class="nc-mac">192.168.1.1</span>. The router must have internet.</li>
+        <li>Log in, then open <b>System → Startup</b> and the <b>Local Startup</b> tab.</li>
+        <li>Paste the startup line on a new line <b>above</b> <span class="nc-mac">exit 0</span>, then tap <b>Save</b>.</li>
+        <li>Open <b>System → Reboot → Perform reboot</b>. Wait about 3 minutes.</li>
+        <li>This page shows "Connected" and the Devices tab lists the phones. Leave the line in place: it safely re-applies after every reboot.</li></ol></div>
+      <div class="nc-card"><div class="nc-name">Setup B: SSH</div><ol class="nc-steps">
+        <li>Phone on the Xiaomi Wi‑Fi, open an SSH app and connect to <span class="nc-mac">root@192.168.1.1</span>.</li>
+        <li>Paste the SSH command and press Enter. It ends with "Done".</li></ol></div>
+      <div class="nc-card nc-sub">Important: every user must be on the Xiaomi Wi‑Fi, and each phone must use its device MAC for this Wi‑Fi (turn off "Private/Randomized MAC").</div></div>`;
+  }
+  vSettings() {
+    const s = this.d.settings;
+    return `<div class="nc-card nc-item">
+      <label class="nc-lbl">Payment due day (day of month)<input class="nc-in" type="number" min="1" max="28" name="due_day" value="${esc(s.due_day)}"></label>
+      <label class="nc-lbl">Notice page title (Bangla)<input class="nc-in" name="title" maxlength="80" value="${esc(s.title)}"></label>
+      <label class="nc-lbl">Notice page message (Bangla)<textarea class="nc-in" name="message" maxlength="400">${esc(s.message)}</textarea></label>
+      <label class="nc-lbl">Payment info on notice page (e.g. বিকাশ 01XXXXXXXXX)<textarea class="nc-in" name="pay_info" maxlength="200">${esc(s.pay_info)}</textarea></label>
+      <div class="nc-row"><button class="nc-btn pri" data-act="save-settings">Save</button></div>
+      <div class="nc-sub">The notice page text is shown to blocked users, so write it in Bangla. After changing it, reboot the router (or run the install command again) so the router gets the new text. The due day applies immediately.</div></div>`;
+  }
+  cust(id) { return this.d.customers.find((x) => x.id === Number(id)); }
+  openForm(x, preset = {}) {
+    const n = this.d.now, devs = x ? x.devices : preset.mac ? [{ mac: preset.mac, label: preset.host || '' }] : [{ mac: '', label: '' }];
+    const months = []; for (let i = -3; i <= 3; i++) months.push(addM(n.ym, i)); const pt = x ? x.paid_through : n.ym; if (!months.includes(pt)) months.unshift(pt);
+    const seenOpts = this.d.seen.filter((v) => !v.owner || (x && x.devices.some((d) => d.mac === v.mac))).map((v) => `<option value="${esc(v.mac)}|${esc(v.host)}">${esc(v.host || 'Unnamed')} · ${esc(v.mac)}</option>`).join('');
+    this.showModal(`<div class="nc-name">${x ? 'Edit customer' : 'New customer'}</div>
+      <label class="nc-lbl">Name<input class="nc-in" name="name" maxlength="80" value="${esc(x?.name || preset.host || '')}"></label>
+      <div class="nc-grid2"><label class="nc-lbl">Phone<input class="nc-in" name="phone" inputmode="tel" maxlength="20" value="${esc(x?.phone || '')}"></label>
+      <label class="nc-lbl">Monthly fee (৳)<input class="nc-in" name="fee" type="number" min="0" value="${esc(x?.fee ?? 500)}"></label></div>
+      <div class="nc-grid2"><label class="nc-lbl">Package<input class="nc-in" name="package" maxlength="40" value="${esc(x?.package || '')}" placeholder="e.g. 10 Mbps"></label>
+      <label class="nc-lbl">Paid through month<select class="nc-in" name="paid_through">${months.map((m) => `<option value="${m}" ${m === pt ? 'selected' : ''}>${esc(ym(m))}</option>`).join('')}</select></label></div>
+      <div class="nc-lbl">Devices (MAC address)</div><div id="nc-devs">${devs.map((d) => this.devRow(d)).join('')}</div>
+      <div class="nc-row"><button class="nc-btn" data-act="dev-add">+ Device</button>${seenOpts ? `<select class="nc-in nc-grow" data-pick-seen><option value="">Pick from devices seen on router…</option>${seenOpts}</select>` : ''}</div>
+      <label class="nc-lbl">Note<input class="nc-in" name="note" maxlength="200" value="${esc(x?.note || '')}"></label>
+      ${x ? `<label class="nc-row nc-sub"><input type="checkbox" name="enabled" ${x.enabled ? 'checked' : ''}> Connection enabled (unchecked = always blocked)</label>` : ''}
+      <div class="nc-row"><button class="nc-btn pri nc-grow" data-act="save" data-id="${x ? x.id : ''}">Save</button><button class="nc-btn" data-act="close">Cancel</button></div>
+      ${x ? `<div class="nc-row"><button class="nc-btn bad" data-act="delete" data-id="${x.id}">Delete customer</button><button class="nc-btn" data-act="history" data-id="${x.id}">Payment history</button></div><div id="nc-hist"></div>` : ''}`);
+    this.editing = x || null;
+  }
+  devRow(d) { return `<div class="nc-row" data-dev><input class="nc-in nc-grow" data-mac placeholder="AA:BB:CC:DD:EE:FF" value="${esc(d.mac)}" autocapitalize="characters"><input class="nc-in nc-grow" data-label placeholder="e.g. phone" maxlength="40" value="${esc(d.label || '')}"><button class="nc-btn bad" data-act="dev-rm">✕</button></div>`; }
+  openPay(x) {
+    this.showModal(`<div class="nc-name">Mark paid: ${esc(x.name)}</div>
+      <div class="nc-sub">Currently paid through ${esc(ym(x.paid_through))}${x.behind ? ` · ${x.behind} month(s) due` : ''}</div>
+      <div class="nc-grid2"><label class="nc-lbl">Months<select class="nc-in" name="months">${[1, 2, 3, 4, 5, 6, 12].map((m) => `<option value="${m}" ${m === Math.max(1, Math.min(x.behind, 12)) ? 'selected' : ''}>${m} month${m > 1 ? 's' : ''}</option>`).join('')}</select></label>
+      <label class="nc-lbl">Amount (৳)<input class="nc-in" name="amount" type="number" min="0" value="${esc(x.fee * Math.max(1, Math.min(x.behind, 12)))}"></label></div>
+      <div class="nc-sub" id="nc-pay-to"></div>
+      <label class="nc-lbl">Note (optional)<input class="nc-in" name="note" maxlength="120"></label>
+      <div class="nc-row"><button class="nc-btn ok nc-grow" data-act="pay-save" data-id="${x.id}">Confirm</button><button class="nc-btn" data-act="close">Cancel</button></div>`);
+    this.paying = x; this.payPreview();
+  }
+  payPreview() { const el = this.modal?.querySelector('#nc-pay-to'); if (!el || !this.paying) return; const m = Number(this.modal.querySelector('[name=months]').value); el.textContent = `After this payment: active through ${ym(addM(this.paying.paid_through, m))}`; }
+  showModal(html) {
+    this.closeModal(); const m = document.createElement('div'); m.className = 'nc-modal'; m.innerHTML = `<div class="nc-sheet">${html}</div>`;
+    m.addEventListener('click', (e) => { if (e.target === m) this.closeModal(); else this.onClick(e); });
+    m.addEventListener('change', (e) => this.onChange(e)); m.addEventListener('input', (e) => this.onChange(e));
+    document.body.appendChild(m); this.modal = m;
+  }
+  closeModal() { this.modal?.remove(); this.modal = null; this.paying = null; }
+  val(n) { const el = this.modal.querySelector(`[name=${n}]`); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; }
+  onChange(e) {
+    if (e.target.matches('[name=months]')) { const x = this.paying; if (x) this.modal.querySelector('[name=amount]').value = x.fee * Number(e.target.value); this.payPreview(); }
+    if (e.target.matches('[data-pick-seen]') && e.target.value) {
+      const [mac, host] = e.target.value.split('|'), box = this.modal.querySelector('#nc-devs');
+      if ([...box.querySelectorAll('[data-mac]')].some((i) => i.value.toLowerCase() === mac)) { e.target.value = ''; return; }
+      const empty = [...box.querySelectorAll('[data-dev]')].find((r) => !r.querySelector('[data-mac]').value.trim());
+      if (empty) { empty.querySelector('[data-mac]').value = mac; empty.querySelector('[data-label]').value = host; } else box.insertAdjacentHTML('beforeend', this.devRow({ mac, label: host }));
+      e.target.value = '';
+    }
+  }
+  onInput(e) { if (e.target.matches('[data-q]')) { this.q = e.target.value; const pos = e.target.selectionStart; this.host.querySelector('#nc-body').innerHTML = this.vCustomers(); const i = this.host.querySelector('[data-q]'); i.focus(); i.setSelectionRange(pos, pos); } }
+  async onClick(e) {
+    const t = e.target.closest('[data-act],[data-tab-nc],[data-filter]'); if (!t) return;
+    if (t.dataset.tabNc) { this.tab = t.dataset.tabNc; this.render(); return; }
+    if (t.dataset.filter) { this.filter = t.dataset.filter; this.host.querySelector('#nc-body').innerHTML = this.vCustomers(); return; }
+    const a = t.dataset.act, id = t.dataset.id;
+    try {
+      if (a === 'add') this.openForm(null, { mac: t.dataset.mac, host: t.dataset.host });
+      else if (a === 'edit') this.openForm(this.cust(id));
+      else if (a === 'pay') this.openPay(this.cust(id));
+      else if (a === 'close') this.closeModal();
+      else if (a === 'dev-add') this.modal.querySelector('#nc-devs').insertAdjacentHTML('beforeend', this.devRow({ mac: '', label: '' }));
+      else if (a === 'dev-rm') t.closest('[data-dev]').remove();
+      else if (a === 'save') {
+        const devices = [...this.modal.querySelectorAll('[data-dev]')].map((r) => ({ mac: r.querySelector('[data-mac]').value.trim(), label: r.querySelector('[data-label]').value.trim() })).filter((d) => d.mac);
+        const x = this.editing, b = { name: this.val('name'), phone: this.val('phone'), package: this.val('package'), fee: Number(this.val('fee') || 0), paid_through: this.val('paid_through'), note: this.val('note'), devices, enabled: x ? this.val('enabled') : true, manual_block: x ? !!x.manual_block : false };
+        t.disabled = true; try { if (x) await this.api(`/api/net/customers/${x.id}`, 'PUT', b); else await this.api('/api/net/customers', 'POST', b); } finally { t.disabled = false; }
+        this.closeModal(); this.toast('Saved. The router applies it within a minute.'); await this.load();
+      } else if (a === 'pay-save') {
+        t.disabled = true; try { const r = await this.api(`/api/net/customers/${id}/pay`, 'POST', { months: Number(this.val('months')), amount: this.val('amount') === '' ? undefined : Number(this.val('amount')), note: this.val('note') }); this.toast(`Payment saved: paid through ${ym(r.paid_through)}`); } finally { t.disabled = false; }
+        this.closeModal(); await this.load();
+      } else if (a === 'block') {
+        const x = this.cust(id); if (!x.manual_block && !confirm(`Block ${x.name} now?`)) return;
+        await this.api(`/api/net/customers/${x.id}`, 'PUT', { ...x, manual_block: !x.manual_block, enabled: !!x.enabled }); this.toast(x.manual_block ? 'Unblocked' : 'Blocked'); await this.load();
+      } else if (a === 'delete') {
+        if (!confirm('Delete this customer? Payment records are kept.')) return;
+        await this.api(`/api/net/customers/${id}`, 'DELETE'); this.closeModal(); this.toast('Deleted'); await this.load();
+      } else if (a === 'history') {
+        const j = await this.api(`/api/net/customers/${id}`); const el = this.modal.querySelector('#nc-hist');
+        el.innerHTML = j.payments.length ? j.payments.map((p) => `<div class="nc-sub">৳${esc(p.amount)} · ${esc(ym(p.from_month))}${p.months > 1 ? ' – ' + esc(ym(p.to_month)) : ''} · ${esc(new Date(p.at).toLocaleDateString('en-GB'))}</div>`).join('') : '<div class="nc-sub">No payments</div>';
+      } else if (a === 'key') {
+        if (this.d.router && !confirm('A new key stops the current router setup until you install again with the new command. Continue?')) return;
+        const j = await this.api('/api/net/router/key', 'POST'); this.key = j.install; await this.load();
+      } else if (a === 'copy') { await navigator.clipboard.writeText(t.dataset.which === 'boot' ? `(sleep 60; ${this.key}) > /tmp/netctl-install.log 2>&1 &` : this.key); this.toast('Copied'); }
+      else if (a === 'save-settings') {
+        const g = (n) => this.host.querySelector(`[name=${n}]`).value;
+        await this.api('/api/net/settings', 'PUT', { due_day: Number(g('due_day')), title: g('title'), message: g('message'), pay_info: g('pay_info') }); this.toast('Saved'); await this.load();
+      }
+    } catch (err) { if (err.message !== 'auth') this.fail(err); }
+  }
+}
+
+let instance = null;
+export function initNetworkControl(host) { if (!instance || instance.host !== host) instance = new NetworkControl(host); instance.init(); return instance; }
