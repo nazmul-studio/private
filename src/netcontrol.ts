@@ -289,14 +289,14 @@ table inet netctl {
   set blocked { type ether_addr; }
   set known { type ether_addr; }
   set guard { type ifname; }
-  chain fwd {
+  chain netctl_fwd {
     type filter hook forward priority -5; policy accept;
     ether saddr @blocked meta l4proto tcp reject with tcp reset
     ether saddr @blocked drop
     iifname @guard ether saddr != @known meta l4proto tcp reject with tcp reset
     iifname @guard ether saddr != @known drop
   }
-  chain pre {
+  chain netctl_pre {
     type nat hook prerouting priority -105; policy accept;
     fib daddr type local accept
     ether saddr @blocked udp dport 53 redirect to :53
