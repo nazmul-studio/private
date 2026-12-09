@@ -282,7 +282,9 @@ table inet netctl {
   set guard { type ifname; }
   chain fwd {
     type filter hook forward priority -5; policy accept;
+    ether saddr @blocked meta l4proto tcp reject with tcp reset
     ether saddr @blocked drop
+    iifname @guard ether saddr != @known meta l4proto tcp reject with tcp reset
     iifname @guard ether saddr != @known drop
   }
   chain pre {
@@ -298,7 +300,13 @@ table inet netctl {
 }
 NETCTL_EOF
 nft delete table inet netctl 2>/dev/null || true
-nft -f /etc/netctl/netctl.nft
+# TCP is refused at once (HTTPS / DoT probes of the phone fail fast, so the sign-in prompt is not delayed by timeouts).
+# If this router's nft cannot do "reject", fall back to the old plain drop so blocking never stops working.
+if ! nft -f /etc/netctl/netctl.nft 2>/dev/null; then
+  echo "reject not supported here, using plain drop"
+  sed -i '/reject with tcp reset/d' /etc/netctl/netctl.nft
+  nft -f /etc/netctl/netctl.nft
+fi
 
 echo "[3/5] Billing page on port 8081, new-user page on port 8082"
 cat > /www-netctl/index.html <<'NETCTL_EOF'

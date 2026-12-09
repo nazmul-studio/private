@@ -5,7 +5,8 @@ Sidebar → Wi‑Fi icon. The panel is in English: customers, their devices (MAC
 ## How it works
 - Router: Xiaomi Mi Router 4C on OpenWrt 23.05+. It is behind CGNAT, so the vault never connects to it.
 - Every minute `/usr/bin/netctl-sync` on the router POSTs its DHCP leases to `/api/net/router/sync?k=<router key>` and gets back the list of blocked MACs.
-- The router puts them into an nftables set (`table inet netctl`): forwarding is dropped, DNS is answered by the router, port 80 is redirected to the notice page on port 8081 (uhttpd). Phones show "Sign in to Wi‑Fi network". HTTPS sites cannot be redirected; they just do not load.
+- The router puts them into an nftables set (`table inet netctl`): forwarding is dropped, DNS is answered by the router, port 80 is redirected to the notice page on port 8081 (uhttpd). Phones show "Sign in to Wi‑Fi network". HTTPS sites cannot be redirected; they just do not load. Other TCP connections of a blocked phone are refused immediately (nftables `reject with tcp reset`, with a plain `drop` fallback if the router cannot do it), so the phone's own internet check ends quickly and the sign-in prompt comes sooner.
+- Whether that prompt opens by itself is decided by the phone, not the router. iPhones and Windows open it on their own when they join. Many Android phones only show a "Sign in to Wi‑Fi network" notification when they reconnect to a saved network (it opens automatically mainly when the user picks the network by hand), and the router cannot change that. Opening any `http://` page (for example `http://neverssl.com`) always shows the page.
 - If the vault cannot be reached, the router keeps the last list (nobody gets unblocked or blocked by accident).
 - The router key is generated in the panel (Router tab), shown once, and only its SHA-256 is stored (`net_router`). Generating a new key disables the old one.
 
