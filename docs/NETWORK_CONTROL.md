@@ -10,7 +10,7 @@ Sidebar → Wi‑Fi icon. Customers, their devices (MAC), monthly fee and "ট�
 - The router key is generated in the panel (Router tab), shown once, and only its SHA-256 is stored (`net_router`). Generating a new key disables the old one.
 
 ## Setup
-1. `npm run migrate` (applies `migrations/0011_network.sql`). Deploy (Workers Builds deploys on push to `main`).
+1. Merge and deploy (Workers Builds deploys on push to `main`). The tables are created automatically on first use; `npm run migrate` applies the same `migrations/0011_network.sql` if you prefer.
 2. Vault → Network Control → Router → "Router key ও install কমান্ড বানান". Copy the command.
 3. Phone on the router's Wi‑Fi, Termux: `ssh root@192.168.1.1`, paste the command, Enter. It ends with "Done".
 4. Within 1–2 minutes the panel shows the router as connected and the Devices tab lists phones; add customers from there.

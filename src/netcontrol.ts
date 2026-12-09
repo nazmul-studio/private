@@ -17,6 +17,33 @@ const ipHash = async (env: Env, req: Request) => (await hmacHex(env.AUDIT_SALT |
 const hit = async (env: Env, name: string, limit: number, win: number) => ((await (await env.SECURITY.get(env.SECURITY.idFromName(name)).fetch(`https://do/hit?limit=${limit}&win=${win}`, { method: "POST" })).json()) as { ok: boolean }).ok;
 const settings = async (env: Env): Promise<Settings> => ((await env.DB.prepare("SELECT due_day, title, message, pay_info FROM net_settings WHERE id=1").first()) as Settings | null) ?? { due_day: 10, title: "আপনার প্যাকেজের মেয়াদ শেষ", message: "ইন্টারনেট আবার চালু করতে বিল পরিশোধ করুন।", pay_info: "" };
 
+// Same statements as migrations/0011_network.sql, applied on first use so the section works even if the migration was not run by hand
+// (the owner manages everything from a phone). Every statement is IF NOT EXISTS / OR IGNORE, so running it again changes nothing.
+const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS net_customers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, package TEXT, fee INTEGER NOT NULL DEFAULT 0, paid_through TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, manual_block INTEGER NOT NULL DEFAULT 0, note TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS net_devices (mac TEXT PRIMARY KEY, customer_id INTEGER NOT NULL, label TEXT, created_at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_net_devices_customer ON net_devices(customer_id)",
+  "CREATE TABLE IF NOT EXISTS net_payments (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, customer_name TEXT NOT NULL, months INTEGER NOT NULL, amount INTEGER NOT NULL, from_month TEXT NOT NULL, to_month TEXT NOT NULL, note TEXT, at INTEGER NOT NULL, session TEXT)",
+  "CREATE INDEX IF NOT EXISTS idx_net_payments_customer ON net_payments(customer_id, at)",
+  "CREATE TRIGGER IF NOT EXISTS net_payments_no_update BEFORE UPDATE ON net_payments BEGIN SELECT RAISE(ABORT, 'net_payments is append-only'); END",
+  "CREATE TRIGGER IF NOT EXISTS net_payments_no_delete BEFORE DELETE ON net_payments BEGIN SELECT RAISE(ABORT, 'net_payments is append-only'); END",
+  "CREATE TABLE IF NOT EXISTS net_seen (mac TEXT PRIMARY KEY, ip TEXT, host TEXT, last_seen INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS net_router (id INTEGER PRIMARY KEY CHECK (id = 1), token_hash TEXT NOT NULL, token_hint TEXT NOT NULL, created_at INTEGER NOT NULL, last_sync INTEGER, last_count INTEGER)",
+  "CREATE TABLE IF NOT EXISTS net_settings (id INTEGER PRIMARY KEY CHECK (id = 1), due_day INTEGER NOT NULL DEFAULT 10, title TEXT NOT NULL, message TEXT NOT NULL, pay_info TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL)",
+  "INSERT OR IGNORE INTO net_settings (id, due_day, title, message, pay_info, updated_at) VALUES (1, 10, 'আপনার প্যাকেজের মেয়াদ শেষ', 'ইন্টারনেট আবার চালু করতে মাসিক বিল পরিশোধ করুন। বিল পরিশোধের কয়েক মিনিটের মধ্যে সংযোগ চালু হয়ে যাবে।', '', 0)",
+  "CREATE TABLE IF NOT EXISTS net_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, action TEXT NOT NULL, target TEXT, session TEXT, ip_hash TEXT)",
+  "CREATE INDEX IF NOT EXISTS idx_net_audit_at ON net_audit(at)",
+  "CREATE TRIGGER IF NOT EXISTS net_audit_no_update BEFORE UPDATE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END",
+  "CREATE TRIGGER IF NOT EXISTS net_audit_no_delete BEFORE DELETE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END",
+];
+let schemaOk = false;
+async function ensureSchema(env: Env) {
+  if (schemaOk) return;
+  try { await env.DB.prepare("SELECT 1 FROM net_audit LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
+  await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
+  schemaOk = true;
+}
+
 // Every MAC that must not get internet right now.
 async function blockedMacs(env: Env, now: number, dueDay: number): Promise<string[]> {
   const req = requiredMonth(now, dueDay);
@@ -26,6 +53,7 @@ async function blockedMacs(env: Env, now: number, dueDay: number): Promise<strin
 
 export async function handleNet(req: Request, env: Env, a: { sh: string }): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, m = req.method, now = Date.now(), ipH = await ipHash(env, req);
+  await ensureSchema(env);
   if (Number(req.headers.get("content-length") ?? 0) > 16384) return json({ error: "too_large" }, 413);
   if (!(await hit(env, `rl:net:${ipH}`, 300, 600e3))) return json({ error: "rate_limited" }, 429);
   const body = async () => ((await req.json().catch(() => ({}))) ?? {}) as Record<string, any>;
@@ -134,6 +162,7 @@ async function routerAuth(req: Request, env: Env): Promise<boolean> {
 export async function handleNetRouter(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, m = req.method, now = Date.now(), ipH = await ipHash(env, req);
   if (!(await hit(env, `rl:netr:${ipH}`, 40, 60e3))) return text("ERR rate_limited\n", 429);
+  await ensureSchema(env);
   if (!(await routerAuth(req, env))) return text("ERR bad_key\n", 403);
 
   // Called every minute by /usr/bin/netctl-sync. Body = /tmp/dhcp.leases. Answer = "OK <n>" then one blocked MAC per line.
