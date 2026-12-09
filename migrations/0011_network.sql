@@ -17,3 +17,5 @@ CREATE TABLE IF NOT EXISTS net_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at I
 CREATE INDEX IF NOT EXISTS idx_net_audit_at ON net_audit(at);
 CREATE TRIGGER IF NOT EXISTS net_audit_no_update BEFORE UPDATE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS net_audit_no_delete BEFORE DELETE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END;
+-- Settings for the new-user page (unknown devices) and the block_unknown switch.
+CREATE TABLE IF NOT EXISTS net_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);
