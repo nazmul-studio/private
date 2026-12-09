@@ -1,7 +1,7 @@
 // Network Control: customers, monthly billing and the router's blocked-MAC list.
 // handleNet()       /api/net/*          owner panel, mounted from entry.ts after gate() (session + Origin + CSRF).
 // handleNetRouter() /api/net/router/*   called by the OpenWrt router itself with its router key (no browser session).
-// The router sits behind CGNAT, so the Worker never connects to it: the router pulls the list every minute and pushes its DHCP leases.
+// The router sits behind CGNAT, so the Worker never connects to it: the router pulls the list three times a minute (one full sync + two quick polls) and pushes its DHCP leases on the full sync.
 import { hmacHex, rand, sha256, same } from "./crypto";
 import { customerStatus, requiredMonth, dhakaNow, addMonths, monthDiff, validCustomer, parseLeases, cleanText, escHtml, normMac, extendBy, bnDateTime } from "./netpolicy.js";
 
@@ -222,17 +222,20 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   await ensureSchema(env); await ensureExtend(env);
   if (!(await routerAuth(req, env))) return text("ERR bad_key\n", 403);
 
-  // Called every minute by /usr/bin/netctl-sync. Body = /tmp/dhcp.leases.
+  // Called by /usr/bin/netctl-sync: a full sync once a minute (body = /tmp/dhcp.leases) and a quick poll (?fast=1, empty body) at 20 s and 40 s.
+  // The quick poll sends no leases and writes nothing to the database, it only returns the lists, so a Block/Unblock from the panel
+  // reaches the router within about 20 seconds without extra database writes.
   // Answer: "OK <blocked count> <block unknown 0|1>", then "B <mac>" per blocked device, "K <mac>" per registered device
   // "D ..." per blocked device with its bill and "A ..." per device with internet (see billLines).
   // Blocked registered devices see the billing page; with block_unknown=1, devices not registered at all see the new-user page.
   if (p === "/api/net/router/sync" && m === "POST") {
     if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
-    const leases = parseLeases(await req.text().catch(() => ""));
+    const fast = url.searchParams.get("fast") === "1";
+    const leases = fast ? [] : parseLeases(await req.text().catch(() => ""));
     const s = await settings(env), rows = await devRows(env), macs = blockedMacs(rows, now, s.due_day);
     const known = rows.map((r) => r.mac);
     const bills = billLines(rows, now, s.due_day);
-    await env.DB.batch([
+    if (!fast) await env.DB.batch([
       ...leases.map((l) => env.DB.prepare("INSERT INTO net_seen(mac,ip,host,last_seen) VALUES(?,?,?,?) ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, host=CASE WHEN excluded.host<>'' THEN excluded.host ELSE net_seen.host END, last_seen=excluded.last_seen").bind(l.mac, l.ip, l.host, now)),
       env.DB.prepare("UPDATE net_router SET last_sync=?, last_count=? WHERE id=1").bind(now, macs.length),
     ]);
@@ -386,16 +389,18 @@ uci set uhttpd.netctlnew.no_dirlists='1'
 uci commit uhttpd
 /etc/init.d/uhttpd restart
 
-echo "[4/5] Sync script (runs every minute)"
+echo "[4/5] Sync script (3 times a minute)"
 cat > /usr/bin/netctl-sync <<'NETCTL_EOF'
 #!/bin/sh
 # Pulls the blocked and registered MAC lists from the vault and sends the DHCP leases. If the vault cannot be reached the last lists stay in force.
+# "netctl-sync fast" is the quick poll (no leases sent): it only refreshes the lists, so a Block from the panel reaches the router within seconds.
 . /etc/netctl/config
 nft list set inet netctl guard >/dev/null 2>&1 || { nft delete table inet netctl 2>/dev/null; nft -f /etc/netctl/netctl.nft; }
-L=/tmp/dhcp.leases; [ -f "$L" ] || : > "$L"
+Q=""; W=25
+if [ "$1" = "fast" ]; then L=/tmp/netctl.empty; : > "$L"; Q="&fast=1"; W=10; else L=/tmp/dhcp.leases; [ -f "$L" ] || : > "$L"; fi
 R=/tmp/netctl.resp
 rm -f "$R"
-wget -q -T 25 -O "$R" --post-file="$L" "$URL/api/net/router/sync?k=$KEY" || { echo "$(date) unreachable" > /tmp/netctl.last; exit 0; }
+wget -q -T "$W" -O "$R" --post-file="$L" "$URL/api/net/router/sync?k=$KEY$Q" || { echo "$(date) unreachable" > /tmp/netctl.last; exit 0; }
 [ "$(head -n 1 "$R" | cut -d' ' -f1)" = "OK" ] || { echo "$(date) bad answer: $(head -n 1 "$R")" > /tmp/netctl.last; exit 0; }
 B=$(grep -E '^B ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | tr '\\n' ',' | sed 's/,$//')
 K=$(grep -E '^K ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | tr '\\n' ',' | sed 's/,$//')
@@ -415,11 +420,38 @@ if grep -q '^C ' "$R"; then grep '^C ' "$R" | head -n 1 | cut -c3- > /tmp/netctl
 put() { [ -s "$1" ] || { rm -f "$1"; return 0; }; if [ -f "$2" ] && [ "$(md5sum < "$1")" = "$(md5sum < "$2")" ]; then rm -f "$1"; else mv "$1" "$2"; fi; }
 grep '^PB ' "$R" | head -n 1 | cut -c4- > /tmp/netctl.pb.new; put /tmp/netctl.pb.new /www-netctl/index.html
 grep '^PN ' "$R" | head -n 1 | cut -c4- > /tmp/netctl.pn.new; put /tmp/netctl.pn.new /www-netctl-new/index.html
-nft -f /tmp/netctl.cmd && echo "$(date) ok, blocked: $(head -n 1 "$R" | cut -d' ' -f2), block unknown: $S" > /tmp/netctl.last
+if nft -f /tmp/netctl.cmd; then
+  echo "$(date) ok, blocked: $(head -n 1 "$R" | cut -d' ' -f2), block unknown: $S" > /tmp/netctl.last
+  # A device that has just been blocked is disconnected from the Wi-Fi once. It reconnects at once (already blocked), and the phone then
+  # runs its Wi-Fi sign-in check, so the billing page shows up immediately instead of the phone still saying "connected" until the user
+  # toggles Wi-Fi. The first run after a reboot only remembers the list (nobody is disconnected). Needs hostapd (normal OpenWrt Wi-Fi).
+  grep -E '^B ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | sort > /tmp/netctl.blocked.new
+  if [ -f /tmp/netctl.blocked ]; then
+    for M in $(grep -vxFf /tmp/netctl.blocked /tmp/netctl.blocked.new); do
+      IP=$(awk -v m="$M" 'tolower($2)==m {print $3; exit}' /tmp/dhcp.leases 2>/dev/null)
+      if [ -n "$IP" ] && command -v conntrack >/dev/null 2>&1; then conntrack -D -s "$IP" >/dev/null 2>&1; fi
+      for H in $(ubus list 'hostapd.*' 2>/dev/null); do ubus call "$H" del_client '{"addr":"'"$M"'","reason":3,"deauth":true,"ban_time":0}' >/dev/null 2>&1; done
+    done
+  fi
+  mv /tmp/netctl.blocked.new /tmp/netctl.blocked
+fi
 NETCTL_EOF
 chmod 755 /usr/bin/netctl-sync
+cat > /usr/bin/netctl-loop <<'NETCTL_EOF'
+#!/bin/sh
+# Cron starts this once a minute. It syncs at 0 s (full), 20 s and 40 s (quick), so a Block/Unblock from the panel reaches the router within about 20 seconds.
+P=/tmp/netctl.loop.pid
+if [ -f "$P" ] && kill -0 "$(cat "$P" 2>/dev/null)" 2>/dev/null; then exit 0; fi
+echo $$ > "$P"
+/usr/bin/netctl-sync
+sleep 20; /usr/bin/netctl-sync fast
+sleep 20; /usr/bin/netctl-sync fast
+rm -f "$P"
+NETCTL_EOF
+chmod 755 /usr/bin/netctl-loop
 touch /etc/crontabs/root
-grep -q netctl-sync /etc/crontabs/root || echo '* * * * * /usr/bin/netctl-sync' >> /etc/crontabs/root
+sed -i '/netctl-sync/d;/netctl-loop/d' /etc/crontabs/root
+echo '* * * * * /usr/bin/netctl-loop' >> /etc/crontabs/root
 /etc/init.d/cron enable
 /etc/init.d/cron restart
 
