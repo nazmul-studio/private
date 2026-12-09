@@ -10,7 +10,7 @@ const addM = (s, n) => { const [y, m] = s.split('-').map(Number); const t = y * 
 const ago = (ms) => { if (!ms) return 'never'; const s = Math.round((Date.now() - ms) / 1000); if (s < 90) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} days ago`; };
 const ST = { active: 'Active', expired: 'Expired', blocked: 'Blocked', disabled: 'Disabled' };
 const ERR = { mac_taken: 'This MAC already belongs to another customer', invalid: 'Invalid data', rate_limited: 'Too many requests, try again shortly', limit: 'Maximum 500 customers', not_found: 'Not found' };
-const FIELD = { name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info' };
+const FIELD = { name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info', new_title: 'New-user page title', new_message: 'New-user page message', contact: 'Contact number' };
 
 class NetworkControl {
   constructor(host) { this.host = host; this.csrf = ''; this.d = null; this.tab = 'customers'; this.q = ''; this.filter = 'all'; this.modal = null; this.key = null; }
@@ -61,15 +61,15 @@ class NetworkControl {
   custCard(x) {
     const due = x.behind > 0 ? ` · ${x.behind} month(s) due (৳${x.behind * x.fee})` : '';
     return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
-      <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}৳${esc(x.fee)}/month</div>
-      <div class="nc-sub">Paid through ${esc(ym(x.paid_through))}${esc(due)}</div>
+      <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}${x.fee ? `৳${esc(x.fee)}/month` : 'Free (never expires)'}</div>
+      ${x.fee ? `<div class="nc-sub">Paid through ${esc(ym(x.paid_through))}${esc(due)}</div>` : ''}
       <div>${x.devices.length ? x.devices.map((v) => `<div class="nc-mac">${esc(v.mac)}${v.label ? ' · ' + esc(v.label) : ''}</div>`).join('') : '<div class="nc-sub">⚠️ No devices, so blocking will not work</div>'}</div>
       <div class="nc-row"><button class="nc-btn ok" data-act="pay" data-id="${x.id}">Mark paid</button><button class="nc-btn" data-act="edit" data-id="${x.id}">Edit</button>
       <button class="nc-btn ${x.manual_block ? '' : 'bad'}" data-act="block" data-id="${x.id}">${x.manual_block ? 'Unblock' : 'Block'}</button></div></div>`;
   }
   vDevices() {
     const s = this.d.seen;
-    return `<div class="nc-list"><div class="nc-card nc-sub">Devices seen on the router in the last 30 days. A device that is not assigned to a customer is never blocked.</div>
+    return `<div class="nc-list"><div class="nc-card nc-sub">Devices seen on the router in the last 30 days. ${this.d.settings.block_unknown ? 'Block unknown devices is ON: unassigned devices get no internet and see the new-user page.' : 'Unassigned devices are not blocked (Block unknown devices is off in Settings).'}</div>
       ${s.length ? s.map((v) => `<div class="nc-card nc-row"><div class="nc-grow"><div class="nc-name">${esc(v.host || 'Unnamed device')}</div><div class="nc-mac">${esc(v.mac)} · ${esc(v.ip)} · ${esc(ago(v.last_seen))}</div>
         <div class="nc-sub">${v.owner ? 'Customer: ' + esc(v.owner) : '⚠️ Not assigned'}</div></div>${v.owner ? '' : `<button class="nc-btn" data-act="add" data-mac="${esc(v.mac)}" data-host="${esc(v.host)}">Add as customer</button>`}</div>`).join('') : '<div class="nc-card nc-empty">The router has not reported yet. Set it up in the Router tab first.</div>'}</div>`;
   }
@@ -103,13 +103,20 @@ class NetworkControl {
   }
   vSettings() {
     const s = this.d.settings;
-    return `<div class="nc-card nc-item">
+    return `<div class="nc-list"><div class="nc-card nc-item"><div class="nc-name">Billing</div>
       <label class="nc-lbl">Payment due day (day of month)<input class="nc-in" type="number" min="1" max="28" name="due_day" value="${esc(s.due_day)}"></label>
-      <label class="nc-lbl">Notice page title (Bangla)<input class="nc-in" name="title" maxlength="80" value="${esc(s.title)}"></label>
-      <label class="nc-lbl">Notice page message (Bangla)<textarea class="nc-in" name="message" maxlength="400">${esc(s.message)}</textarea></label>
-      <label class="nc-lbl">Payment info on notice page (e.g. বিকাশ 01XXXXXXXXX)<textarea class="nc-in" name="pay_info" maxlength="200">${esc(s.pay_info)}</textarea></label>
-      <div class="nc-row"><button class="nc-btn pri" data-act="save-settings">Save</button></div>
-      <div class="nc-sub">The notice page text is shown to blocked users, so write it in Bangla. After changing it, reboot the router (or run the install command again) so the router gets the new text. The due day applies immediately.</div></div>`;
+      <label class="nc-lbl">Contact number (shown on both pages)<input class="nc-in" name="contact" inputmode="tel" maxlength="60" value="${esc(s.contact)}" placeholder="01XXXXXXXXX"></label></div>
+      <div class="nc-card nc-item"><div class="nc-name">Billing page (Bangla) · customers with unpaid bills</div>
+      <label class="nc-lbl">Title<input class="nc-in" name="title" maxlength="80" value="${esc(s.title)}"></label>
+      <label class="nc-lbl">Message<textarea class="nc-in" name="message" maxlength="400">${esc(s.message)}</textarea></label>
+      <label class="nc-lbl">Payment info (e.g. বিকাশ 01XXXXXXXXX)<textarea class="nc-in" name="pay_info" maxlength="200">${esc(s.pay_info)}</textarea></label></div>
+      <div class="nc-card nc-item"><div class="nc-name">New-user page (Bangla) · devices not added to any customer</div>
+      <label class="nc-row nc-sub"><input type="checkbox" name="block_unknown" ${s.block_unknown ? 'checked' : ''}> Block unknown devices (for an open Wi‑Fi without password)</label>
+      <div class="nc-sub">⚠️ Before turning this on, add your own phone, TV and other devices as a customer with fee 0 (free), or they will lose internet too.</div>
+      <label class="nc-lbl">Title<input class="nc-in" name="new_title" maxlength="80" value="${esc(s.new_title)}"></label>
+      <label class="nc-lbl">Message<textarea class="nc-in" name="new_message" maxlength="400">${esc(s.new_message)}</textarea></label></div>
+      <div class="nc-card nc-item"><div class="nc-row"><button class="nc-btn pri" data-act="save-settings">Save</button></div>
+      <div class="nc-sub">The due day and "Block unknown devices" apply within a minute. After changing any page text or the contact number, reboot the router (or run the install command again) so it gets the new pages.</div></div></div>`;
   }
   cust(id) { return this.d.customers.find((x) => x.id === Number(id)); }
   openForm(x, preset = {}) {
@@ -119,7 +126,7 @@ class NetworkControl {
     this.showModal(`<div class="nc-name">${x ? 'Edit customer' : 'New customer'}</div>
       <label class="nc-lbl">Name<input class="nc-in" name="name" maxlength="80" value="${esc(x?.name || preset.host || '')}"></label>
       <div class="nc-grid2"><label class="nc-lbl">Phone<input class="nc-in" name="phone" inputmode="tel" maxlength="20" value="${esc(x?.phone || '')}"></label>
-      <label class="nc-lbl">Monthly fee (৳)<input class="nc-in" name="fee" type="number" min="0" value="${esc(x?.fee ?? 500)}"></label></div>
+      <label class="nc-lbl">Monthly fee (৳, 0 = free)<input class="nc-in" name="fee" type="number" min="0" value="${esc(x?.fee ?? 500)}"></label></div>
       <div class="nc-grid2"><label class="nc-lbl">Package<input class="nc-in" name="package" maxlength="40" value="${esc(x?.package || '')}" placeholder="e.g. 10 Mbps"></label>
       <label class="nc-lbl">Paid through month<select class="nc-in" name="paid_through">${months.map((m) => `<option value="${m}" ${m === pt ? 'selected' : ''}>${esc(ym(m))}</option>`).join('')}</select></label></div>
       <div class="nc-lbl">Devices (MAC address)</div><div id="nc-devs">${devs.map((d) => this.devRow(d)).join('')}</div>
@@ -195,8 +202,9 @@ class NetworkControl {
         const j = await this.api('/api/net/router/key', 'POST'); this.key = j.install; await this.load();
       } else if (a === 'copy') { await navigator.clipboard.writeText(t.dataset.which === 'boot' ? `(sleep 60; ${this.key}) > /tmp/netctl-install.log 2>&1 &` : this.key); this.toast('Copied'); }
       else if (a === 'save-settings') {
-        const g = (n) => this.host.querySelector(`[name=${n}]`).value;
-        await this.api('/api/net/settings', 'PUT', { due_day: Number(g('due_day')), title: g('title'), message: g('message'), pay_info: g('pay_info') }); this.toast('Saved'); await this.load();
+        const g = (n) => this.host.querySelector(`[name=${n}]`).value, strict = this.host.querySelector('[name=block_unknown]').checked;
+        if (strict && !this.d.settings.block_unknown && !confirm('Unknown devices will lose internet within a minute. Have you added your own devices (fee 0)?')) return;
+        await this.api('/api/net/settings', 'PUT', { due_day: Number(g('due_day')), title: g('title'), message: g('message'), pay_info: g('pay_info'), contact: g('contact'), new_title: g('new_title'), new_message: g('new_message'), block_unknown: strict }); this.toast('Saved'); await this.load();
       }
     } catch (err) { if (err.message !== 'auth') this.fail(err); }
   }
