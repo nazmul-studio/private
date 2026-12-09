@@ -9,6 +9,9 @@ Sidebar → Wi‑Fi icon. The panel is in English: customers, their devices (MAC
 - If the vault cannot be reached, the router keeps the last list (nobody gets unblocked or blocked by accident).
 - The router key is generated in the panel (Router tab), shown once, and only its SHA-256 is stored (`net_router`). Generating a new key disables the old one.
 
+## Per-user bill page
+The billing page has a big "আপনার বিল দেখতে ক্লিক করুন" button. It opens `/cgi-bin/bill` on the router, which finds the phone's MAC from its IP and shows that customer's total due in large Bangla digits, with the unpaid months listed below, plus payment info and contact. The router gets the bills from the vault with every minute's sync (`/tmp/netctl.bills`), so a payment marked in the panel shows up within a minute.
+
 ## Open Wi‑Fi and the new-user page
 - Customers with fee 0 are free connections (your own phone, TV): they never expire.
 - Settings → "Block unknown devices": devices whose MAC is not added to any customer get no internet, and any web page shows the Bangla new-user page ("আপনি এখনো অনুমতি পাননি", with the contact number). Customers with an unpaid bill still see the billing page. Applies within a minute; off by default.
