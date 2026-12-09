@@ -8,9 +8,10 @@ export function dhakaNow(ms) { const d = new Date(ms + TZ_OFFSET_MS); return { y
 export function addMonths(ym, n) { const [y, m] = ym.split("-").map(Number); const t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${pad((t % 12) + 1)}`; }
 export function monthDiff(a, b) { const [ay, am] = a.split("-").map(Number), [by, bm] = b.split("-").map(Number); return (ay * 12 + am) - (by * 12 + bm); } // a - b
 export function requiredMonth(ms, dueDay) { const { ym, day } = dhakaNow(ms); return day >= dueDay ? ym : addMonths(ym, -1); }
-// status: active | expired (unpaid) | blocked (manual) | disabled (connection off)
+// status: active | expired (unpaid, fee > 0 only) | blocked (manual) | disabled (connection off)
 export function customerStatus(c, ms, dueDay) {
-  const req = requiredMonth(ms, dueDay), behind = Math.max(0, monthDiff(req, c.paid_through));
+  // fee 0 = free connection (the owner's own devices): never expires, only manual block / disable apply.
+  const req = requiredMonth(ms, dueDay), behind = Number(c.fee) === 0 ? 0 : Math.max(0, monthDiff(req, c.paid_through));
   const status = !c.enabled ? "disabled" : c.manual_block ? "blocked" : behind > 0 ? "expired" : "active";
   return { status, blocked: status !== "active", behind, required: req };
 }
