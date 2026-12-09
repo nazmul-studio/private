@@ -11,6 +11,7 @@ Sidebar → Wi‑Fi icon. The panel is in English: customers, their devices (MAC
 - The router key is generated in the panel (Router tab), shown once, and only its SHA-256 is stored (`net_router`). Generating a new key disables the old one.
 
 ## Per-user bill page
+When a blocked phone opens the sign-in page, the billing page forwards it straight to its own bill (`/cgi-bin/bill`), so the customer sees the total due without tapping; the button stays as a fallback. If the phone's bill line has not reached the router yet, the bill page shows the generic title and message from Settings instead.
 The billing page has a big "আপনার বিল দেখতে ক্লিক করুন" button. It opens `/cgi-bin/bill` on the router, which finds the phone's MAC from its IP and shows that customer's total due in large Bangla digits, with the unpaid months listed below, plus payment info and contact. The router gets the bills from the vault with every minute's sync (`/tmp/netctl.bills`), so a payment marked in the panel shows up within a minute.
 
 ## When the net turns off, and extra time
@@ -32,7 +33,7 @@ The billing page has a big "আপনার বিল দেখতে ক্ল�
    - **A) Startup line, no app needed:** open the router page `192.168.1.1` (phone or TV browser) → System → Startup → Local Startup, paste the line above `exit 0`, Save, then System → Reboot. The line waits 60 s for internet, then installs (log: `/tmp/netctl-install.log`). Leave it there; the installer is safe to re-run on every boot.
    - **B) SSH:** any SSH app (Termux, ConnectBot, JuiceSSH) → `root@192.168.1.1`, paste the command. It ends with "Done".
 3. Within 1–3 minutes the panel shows the router as connected and the Devices tab lists phones; add customers from there.
-4. After changing the notice page text, reboot the router (setup A) or run the command again (setup B).
+4. Notice texts (title, message, payment info, contact, new-user page) are sent to the router with every sync, so a text edited in Settings shows on the phones within about a minute, with no reboot. The installer is only needed once to get this behaviour (reboot for setup A, or run the command for setup B) and again if the firewall or bill-page logic changes.
 
 Rules for it to work: every user must be on the Xiaomi (OpenWrt) Wi‑Fi, and each phone must use its device MAC for this Wi‑Fi (Android: Wi‑Fi → network → Privacy → "Use device MAC"; iPhone: turn off "Private Wi‑Fi Address").
 
