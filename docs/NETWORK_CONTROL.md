@@ -9,6 +9,22 @@ Sidebar → Wi‑Fi icon. The panel is in English: customers, their devices (MAC
 - If the vault cannot be reached, the router keeps the last list (nobody gets unblocked or blocked by accident).
 - The router key is generated in the panel (Router tab), shown once, and only its SHA-256 is stored (`net_router`). Generating a new key disables the old one.
 
+## Per-user bill page
+The billing page has a big "আপনার বিল দেখতে ক্লিক করুন" button. It opens `/cgi-bin/bill` on the router, which finds the phone's MAC from its IP and shows that customer's total due in large Bangla digits, with the unpaid months listed below, plus payment info and contact. The router gets the bills from the vault with every minute's sync (`/tmp/netctl.bills`), so a payment marked in the panel shows up within a minute.
+
+## When the net turns off, and extra time
+- Each paying customer's card shows **Net on until …** (Bangladesh time) and how long is left: paid through December with due day 10 means the net runs until 9 January 11:59 PM. 🟠 = less than 3 days left; the **Off soon** filter lists them. Expired customers show **Net off since …**.
+- **Extend time** keeps the net on without a payment: +1/3/7/15/30 days (counted from the current off time, or from now if the net is already off) or a chosen date and time. The bill stays due; when the extra time ends the customer is blocked again unless they paid. **Remove extra time** cancels it. Every change is in the audit log. Free (fee 0) customers never turn off, so they have no Extend button.
+- Customers can see it themselves on the Bangla page `http://192.168.1.1:8081/cgi-bin/bill` (while on the Xiaomi Wi‑Fi): "আপনার ইন্টারনেট চালু আছে … পর্যন্ত চালু থাকবে". Blocked customers see when their net stopped on the bill page.
+- The `extend_until` column is added to `net_customers` automatically on first use. The router needs the new installer once (reboot it, the startup line re-installs) to show the status page.
+
+## Open Wi‑Fi and the new-user page
+- Customers with fee 0 are free connections (your own phone, TV): they never expire.
+- Settings → "Block unknown devices": devices whose MAC is not added to any customer get no internet, and any web page shows the Bangla new-user page ("আপনি এখনো অনুমতি পাননি", with the contact number). Customers with an unpaid bill still see the billing page. Applies within a minute; off by default.
+- Add your own devices as free customers before turning it on. The router's own page (192.168.1.1) stays reachable for everyone.
+- To make the Wi‑Fi open: router page → Network → Wireless → Edit → Wireless Security → Encryption "No Encryption" → Save → Save & Apply.
+- Router side: nftables sets `known` (all registered MACs) and `guard` (holds `br-lan` only while the switch is on); unknown devices' port 80 goes to the new-user page on port 8082. MAC addresses can be spoofed, so this is a deterrent, not strong security.
+
 ## Setup
 1. Merge and deploy (Workers Builds deploys on push to `main`). The tables are created automatically on first use; `npm run migrate` applies the same `migrations/0011_network.sql` if you prefer.
 2. Vault → Network Control → Router → "Generate router key & install command". The key is shown once, with two ways to install:
