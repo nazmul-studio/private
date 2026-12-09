@@ -1,0 +1,41 @@
+/* Network Control section. Own classes (nc-*) so it does not depend on rebuilding the Tailwind bundle. Uses theme.css variables. */
+.nc{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.nc-card{background:linear-gradient(180deg,var(--g1,rgba(255,255,255,.1)),var(--g2,rgba(255,255,255,.035)));border:1px solid var(--ln,rgba(255,255,255,.16));border-radius:16px;padding:14px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.nc-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.nc-title{font-size:18px;font-weight:700;margin:0}
+.nc-sub{color:var(--mu,rgba(255,255,255,.62));font-size:12px}
+.nc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.nc-stat{padding:10px;border-radius:12px;border:1px solid var(--ln,rgba(255,255,255,.16));text-align:center}
+.nc-stat b{display:block;font-size:20px}
+.nc-tabs{display:flex;gap:6px;overflow-x:auto}
+.nc-tab{flex:0 0 auto;padding:8px 14px;border-radius:999px;border:1px solid var(--ln,rgba(255,255,255,.16));background:transparent;color:#fff;cursor:pointer;font-size:13px}
+.nc-tab.on{background:#fff;color:#000;font-weight:600}
+.nc-btn{padding:8px 12px;border-radius:10px;border:1px solid var(--ln,rgba(255,255,255,.16));background:rgba(255,255,255,.08);color:#fff;cursor:pointer;font-size:12.5px;font-weight:600}
+.nc-btn:hover{background:rgba(255,255,255,.16)}
+.nc-btn.pri{background:#fff;color:#000;border-color:#fff}
+.nc-btn.ok{background:var(--ok,#8be0b0);color:#00210f;border-color:transparent}
+.nc-btn.bad{color:var(--bad,#ffb4b4)}
+.nc-btn:disabled{opacity:.5;cursor:default}
+.nc-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.nc-grow{flex:1 1 auto}
+.nc-list{display:flex;flex-direction:column;gap:10px}
+.nc-item{display:flex;flex-direction:column;gap:8px}
+.nc-name{font-size:15px;font-weight:700}
+.nc-pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid currentColor}
+.nc-pill.active{color:var(--ok,#8be0b0)}.nc-pill.expired{color:#ffd28a}.nc-pill.blocked,.nc-pill.disabled{color:var(--bad,#ffb4b4)}
+.nc-mac{font-family:ui-monospace,Menlo,monospace;font-size:12px;color:var(--mu,rgba(255,255,255,.62))}
+.nc-in{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1px solid var(--ln,rgba(255,255,255,.16));background:rgba(0,0,0,.35);color:#fff;font-size:14px}
+.nc-in:focus{outline:none;border-color:#fff}
+textarea.nc-in{min-height:70px;resize:vertical}
+.nc-lbl{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu,rgba(255,255,255,.62))}
+.nc-grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nc-modal{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.7);display:flex;align-items:flex-end;justify-content:center}
+.nc-sheet{width:100%;max-width:560px;max-height:92vh;overflow-y:auto;background:#141416;border:1px solid var(--ln,rgba(255,255,255,.16));border-radius:18px 18px 0 0;padding:16px;display:flex;flex-direction:column;gap:12px}
+@media (min-width:640px){.nc-modal{align-items:center}.nc-sheet{border-radius:18px}}
+.nc-code{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;padding:10px;border-radius:10px;background:rgba(0,0,0,.5);border:1px solid var(--ln,rgba(255,255,255,.16));user-select:all}
+.nc-steps{margin:0;padding-left:18px;line-height:1.7}
+.nc-empty{text-align:center;padding:30px 10px;color:var(--mu,rgba(255,255,255,.62))}
+.nc-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:90;background:#fff;color:#000;padding:10px 16px;border-radius:12px;font-weight:600;max-width:90vw}
+.nc-toast.err{background:var(--bad,#ffb4b4)}
+.nc-hidden{display:none!important}
+@media (max-width:520px){.nc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.nc-grid2{grid-template-columns:1fr}}
