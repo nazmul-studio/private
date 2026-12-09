@@ -1,12 +1,12 @@
 import test from "node:test"; import assert from "node:assert/strict";
-import { dhakaNow, addMonths, monthDiff, requiredMonth, customerStatus, normMac, parseLeases, validCustomer, validYm, escHtml } from "../src/netpolicy.js";
+import { dhakaNow, addMonths, monthDiff, requiredMonth, customerStatus, normMac, parseLeases, validCustomer, validYm, escHtml, paidOffAt, extendBy, bnDateTime } from "../src/netpolicy.js";
 const at = (iso) => Date.parse(iso);
 test("Dhaka month and day (UTC+6)", () => { assert.deepEqual(dhakaNow(at("2026-12-31T18:30:00Z")), { ym: "2027-01", day: 1 }); assert.deepEqual(dhakaNow(at("2026-12-09T02:00:00Z")), { ym: "2026-12", day: 9 }); });
 test("month math", () => { assert.equal(addMonths("2026-12", 1), "2027-01"); assert.equal(addMonths("2026-01", -1), "2025-12"); assert.equal(addMonths("2026-05", 12), "2027-05"); assert.equal(monthDiff("2027-01", "2026-11"), 2); });
 test("required month flips on the due day", () => { assert.equal(requiredMonth(at("2026-12-09T17:00:00Z"), 10), "2026-11"); assert.equal(requiredMonth(at("2026-12-09T18:00:00Z"), 10), "2026-12"); });
 test("status", () => {
   const ms = at("2026-12-15T06:00:00Z"), c = { enabled: 1, manual_block: 0, paid_through: "2026-12" };
-  assert.deepEqual(customerStatus(c, ms, 10), { status: "active", blocked: false, behind: 0, required: "2026-12" });
+  assert.deepEqual(customerStatus({ ...c, fee: 500 }, ms, 10), { status: "active", blocked: false, behind: 0, required: "2026-12", off_at: at("2027-01-09T18:00:00Z"), extended: false });
   assert.equal(customerStatus({ ...c, paid_through: "2026-10" }, ms, 10).behind, 2);
   assert.equal(customerStatus({ ...c, paid_through: "2026-11" }, ms, 10).status, "expired");
   assert.equal(customerStatus({ ...c, paid_through: "2026-11" }, at("2026-12-05T06:00:00Z"), 10).status, "active");
@@ -36,4 +36,25 @@ test("fee 0 is a free connection that never expires", () => {
   assert.equal(customerStatus({ enabled: 1, manual_block: 0, fee: 0, paid_through: "2025-01" }, ms, 10).status, "active");
   assert.equal(customerStatus({ enabled: 1, manual_block: 1, fee: 0, paid_through: "2025-01" }, ms, 10).status, "blocked");
   assert.equal(customerStatus({ enabled: 1, manual_block: 0, fee: 500, paid_through: "2025-01" }, ms, 10).status, "expired");
+});
+test("off time matches the moment the status flips", () => {
+  const c = { enabled: 1, manual_block: 0, fee: 500, paid_through: "2026-12" }, off = paidOffAt("2026-12", 10);
+  assert.equal(off, at("2027-01-09T18:00:00Z")); // 10 Jan 00:00 Dhaka
+  assert.equal(customerStatus(c, off - 1, 10).status, "active");
+  assert.equal(customerStatus(c, off, 10).status, "expired");
+  assert.equal(customerStatus({ ...c, fee: 0 }, off, 10).off_at, null);
+});
+test("extra time keeps an unpaid customer on until it ends", () => {
+  const ms = at("2027-01-12T06:00:00Z"), c = { enabled: 1, manual_block: 0, fee: 500, paid_through: "2026-12" };
+  const until = extendBy(c, ms, 10, 3); assert.equal(until, ms + 3 * 86400e3); // already off: counted from now
+  const s = customerStatus({ ...c, extend_until: until }, ms, 10);
+  assert.equal(s.status, "active"); assert.equal(s.extended, true); assert.equal(s.off_at, until); assert.equal(s.behind, 1);
+  assert.equal(customerStatus({ ...c, extend_until: until }, until, 10).status, "expired");
+  assert.equal(customerStatus({ ...c, extend_until: until, manual_block: 1 }, ms, 10).status, "blocked");
+  // still on: counted from the current off time
+  assert.equal(extendBy(c, at("2027-01-05T06:00:00Z"), 10, 2), paidOffAt("2026-12", 10) + 2 * 86400e3);
+});
+test("Bangla date text", () => {
+  assert.equal(bnDateTime(paidOffAt("2026-12", 10) - 60e3), "৯ জানুয়ারি ২০২৭, রাত ১১:৫৯");
+  assert.equal(bnDateTime(at("2027-01-12T09:05:00Z")), "১২ জানুয়ারি ২০২৭, বিকাল ৩:০৫");
 });

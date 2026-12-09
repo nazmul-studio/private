@@ -3,11 +3,11 @@
 // handleNetRouter() /api/net/router/*   called by the OpenWrt router itself with its router key (no browser session).
 // The router sits behind CGNAT, so the Worker never connects to it: the router pulls the list every minute and pushes its DHCP leases.
 import { hmacHex, rand, sha256, same } from "./crypto";
-import { customerStatus, requiredMonth, dhakaNow, addMonths, monthDiff, validCustomer, parseLeases, cleanText, escHtml, normMac } from "./netpolicy.js";
+import { customerStatus, requiredMonth, dhakaNow, addMonths, monthDiff, validCustomer, parseLeases, cleanText, escHtml, normMac, extendBy, bnDateTime } from "./netpolicy.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Env = any;
-type Cust = { id: number; name: string; phone: string | null; package: string | null; fee: number; paid_through: string; enabled: number; manual_block: number; note: string | null; created_at: number; updated_at: number };
+type Cust = { id: number; name: string; phone: string | null; package: string | null; fee: number; paid_through: string; enabled: number; manual_block: number; note: string | null; created_at: number; updated_at: number; extend_until: number | null };
 type Settings = { due_day: number; title: string; message: string; pay_info: string; block_unknown: number; new_title: string; new_message: string; contact: string };
 const H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const T = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -52,35 +52,47 @@ async function ensureSchema(env: Env) {
   await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
   schemaOk = true;
 }
-
-// Every MAC that must not get internet right now.
-async function blockedMacs(env: Env, now: number, dueDay: number): Promise<string[]> {
-  const req = requiredMonth(now, dueDay);
-  const { results } = await env.DB.prepare("SELECT d.mac FROM net_devices d JOIN net_customers c ON c.id=d.customer_id WHERE c.enabled=0 OR c.manual_block=1 OR (c.fee>0 AND c.paid_through<?) ORDER BY d.mac").bind(req).all();
-  return (results as { mac: string }[]).map((r) => r.mac);
+// extend_until (extra time given by hand) was added after 0011; add the column on first use so no migration has to be run.
+let extOk = false;
+async function ensureExtend(env: Env) {
+  if (extOk) return;
+  try { await env.DB.prepare("SELECT extend_until FROM net_customers LIMIT 1").first(); }
+  catch { await env.DB.prepare("ALTER TABLE net_customers ADD COLUMN extend_until INTEGER").run().catch(() => undefined); }
+  extOk = true;
 }
 
-// Per-device bill for the router's "see your bill" page. One line per blocked device:
-// "D mac|name|total|behind|fee|month list|status" — all text is already HTML-escaped and free of "|" and newlines.
+type DevRow = { mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number; extend_until: number | null };
+const devRows = async (env: Env): Promise<DevRow[]> => (await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block, c.extend_until FROM net_devices d JOIN net_customers c ON c.id=d.customer_id ORDER BY d.mac").all()).results as DevRow[];
+
+// Every MAC that must not get internet right now (same rule as customerStatus, including extra time).
+const blockedMacs = (rows: DevRow[], now: number, dueDay: number): string[] => rows.filter((r) => customerStatus(r, now, dueDay).blocked).map((r) => r.mac);
+
+// Lines for the router's Bangla pages. All text is HTML-escaped and free of "|", ";" and newlines.
+// "D mac|name|total|behind|fee|month list|status|off text" per blocked device (bill page),
+// "A mac|name|on-until text|extended 0/1" per device with internet now (status page; on-until text empty = free, never stops).
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 const bn = (n: number | string) => String(n).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
 const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 const bnYm = (ym: string) => { const [y, m] = ym.split("-").map(Number); return `${BN_MONTHS[m - 1]} ${bn(y)}`; };
 const field = (v: string) => escHtml(v).replace(/[|\r\n;]/g, " ");
-async function billLines(env: Env, now: number, dueDay: number): Promise<string[]> {
-  const req = requiredMonth(now, dueDay);
-  const { results } = await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block FROM net_devices d JOIN net_customers c ON c.id=d.customer_id WHERE c.enabled=0 OR c.manual_block=1 OR (c.fee>0 AND c.paid_through<?) ORDER BY d.mac").bind(req).all();
-  return (results as { mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number }[]).map((r) => {
-    const st = customerStatus(r, now, dueDay), months: string[] = [];
+const untilText = (off: number | null) => (off == null ? "" : bnDateTime(off - 60e3));
+function billLines(rows: DevRow[], now: number, dueDay: number): string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    const st = customerStatus(r, now, dueDay);
+    if (!st.blocked) { out.push(`A ${r.mac}|${field(r.name)}|${field(untilText(st.off_at))}|${st.extended ? 1 : 0}`); continue; }
+    const months: string[] = [];
     for (let i = 1; i <= Math.min(st.behind, 12); i++) months.push(`${bnYm(addMonths(r.paid_through, i))} – ৳${bn(r.fee)}`);
     if (st.behind > 12) months.push(`আরও ${bn(st.behind - 12)} মাস`);
-    return `D ${r.mac}|${field(r.name)}|${bn(st.behind * r.fee)}|${bn(st.behind)}|${bn(r.fee)}|${months.map(field).join(";")}|${st.status}`;
-  });
+    const off = st.status === "expired" && st.off_at ? field(untilText(st.off_at)) : "";
+    out.push(`D ${r.mac}|${field(r.name)}|${bn(st.behind * r.fee)}|${bn(st.behind)}|${bn(r.fee)}|${months.map(field).join(";")}|${st.status}|${off}`);
+  }
+  return out;
 }
 
 export async function handleNet(req: Request, env: Env, a: { sh: string }): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, m = req.method, now = Date.now(), ipH = await ipHash(env, req);
-  await ensureSchema(env);
+  await ensureSchema(env); await ensureExtend(env);
   if (Number(req.headers.get("content-length") ?? 0) > 16384) return json({ error: "too_large" }, 413);
   if (!(await hit(env, `rl:net:${ipH}`, 300, 600e3))) return json({ error: "rate_limited" }, 429);
   const body = async () => ((await req.json().catch(() => ({}))) ?? {}) as Record<string, any>;
@@ -113,11 +125,21 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
     return json({ ok: true, id });
   }
 
-  const cm = /^\/api\/net\/customers\/(\d{1,9})(\/pay)?$/.exec(p);
+  const cm = /^\/api\/net\/customers\/(\d{1,9})(\/pay|\/extend)?$/.exec(p);
   if (cm) {
     const id = Number(cm[1]), c = (await env.DB.prepare("SELECT * FROM net_customers WHERE id=?").bind(id).first()) as Cust | null;
     if (!c) return json({ error: "not_found" }, 404);
-    if (cm[2] && m === "POST") { // record a cash payment: extends paid_through by N months
+    if (cm[2] === "/extend" && m === "POST") { // extra time without payment: { days } adds days, { until } sets a moment, { clear: true } removes it
+      const b = await body(), s = await settings(env);
+      let until: number | null;
+      if (b.clear === true) until = null;
+      else if (b.until !== undefined) { until = Number(b.until); if (!Number.isFinite(until) || until <= now || until > now + 400 * 86400e3) return bad("until"); until = Math.round(until); }
+      else { const days = Number(b.days); if (!Number.isInteger(days) || days < 1 || days > 90) return bad("days"); until = extendBy({ ...c, extend_until: c.extend_until }, now, s.due_day, days); }
+      if (Number(c.fee) === 0) return bad("fee");
+      await env.DB.batch([env.DB.prepare("UPDATE net_customers SET extend_until=?, updated_at=? WHERE id=?").bind(until, now, id), audit(until ? "extend" : "extend_clear", String(id))]);
+      return json({ ok: true, ...customerStatus({ ...c, extend_until: until }, now, s.due_day) });
+    }
+    if (cm[2] === "/pay" && m === "POST") { // record a cash payment: extends paid_through by N months
       const b = await body(), months = Number(b.months ?? 1), amount = b.amount === undefined || b.amount === "" ? c.fee * months : Number(b.amount);
       if (!Number.isInteger(months) || months < 1 || months > 24) return bad("months");
       if (!Number.isInteger(amount) || amount < 0 || amount > 10000000) return bad("amount");
@@ -197,19 +219,19 @@ async function routerAuth(req: Request, env: Env): Promise<boolean> {
 export async function handleNetRouter(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, m = req.method, now = Date.now(), ipH = await ipHash(env, req);
   if (!(await hit(env, `rl:netr:${ipH}`, 40, 60e3))) return text("ERR rate_limited\n", 429);
-  await ensureSchema(env);
+  await ensureSchema(env); await ensureExtend(env);
   if (!(await routerAuth(req, env))) return text("ERR bad_key\n", 403);
 
   // Called every minute by /usr/bin/netctl-sync. Body = /tmp/dhcp.leases.
   // Answer: "OK <blocked count> <block unknown 0|1>", then "B <mac>" per blocked device, "K <mac>" per registered device
-  // and "D ..." per blocked device with its bill (see billLines).
+  // "D ..." per blocked device with its bill and "A ..." per device with internet (see billLines).
   // Blocked registered devices see the billing page; with block_unknown=1, devices not registered at all see the new-user page.
   if (p === "/api/net/router/sync" && m === "POST") {
     if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
     const leases = parseLeases(await req.text().catch(() => ""));
-    const s = await settings(env), macs = await blockedMacs(env, now, s.due_day);
-    const known = ((await env.DB.prepare("SELECT mac FROM net_devices ORDER BY mac").all()).results as { mac: string }[]).map((r) => r.mac);
-    const bills = await billLines(env, now, s.due_day);
+    const s = await settings(env), rows = await devRows(env), macs = blockedMacs(rows, now, s.due_day);
+    const known = rows.map((r) => r.mac);
+    const bills = billLines(rows, now, s.due_day);
     await env.DB.batch([
       ...leases.map((l) => env.DB.prepare("INSERT INTO net_seen(mac,ip,host,last_seen) VALUES(?,?,?,?) ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, host=CASE WHEN excluded.host<>'' THEN excluded.host ELSE net_seen.host END, last_seen=excluded.last_seen").bind(l.mac, l.ip, l.host, now)),
       env.DB.prepare("UPDATE net_router SET last_sync=?, last_count=? WHERE id=1").bind(now, macs.length),
@@ -222,7 +244,7 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   return text("ERR not_found\n", 404);
 }
 
-const PAGE_CSS = `body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;width:100%;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{display:block;margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}.big{display:block;margin-top:20px;padding:18px;border-radius:14px;background:#22c55e;color:#04140a;text-decoration:none;font-size:20px;font-weight:800}.total{font-size:56px;font-weight:900;margin:8px 0;color:#fbbf24}.lbl{font-size:15px;color:rgba(255,255,255,.7)}ul{list-style:none;padding:0;margin:16px 0 0;text-align:left}li{padding:8px 0;border-top:1px solid rgba(255,255,255,.1);font-size:14px;color:rgba(255,255,255,.8)}.back{display:inline-block;margin-top:16px;color:rgba(255,255,255,.6);font-size:14px}`;
+const PAGE_CSS = `body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;width:100%;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{display:block;margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}.big{display:block;margin-top:20px;padding:18px;border-radius:14px;background:#22c55e;color:#04140a;text-decoration:none;font-size:20px;font-weight:800}.total{font-size:56px;font-weight:900;margin:8px 0;color:#fbbf24}.lbl{font-size:15px;color:rgba(255,255,255,.7)}ul{list-style:none;padding:0;margin:16px 0 0;text-align:left}li{padding:8px 0;border-top:1px solid rgba(255,255,255,.1);font-size:14px;color:rgba(255,255,255,.8)}.until{font-size:26px}.back{display:inline-block;margin-top:16px;color:rgba(255,255,255,.6);font-size:14px}`;
 function noticePage(title: string, message: string, extra: string, contact: string, billButton = false): string {
   const tel = contact.replace(/[^0-9+]/g, "");
   const call = contact ? `<a class="pay" href="tel:${escHtml(tel)}">&#128222; ${escHtml(contact)}</a>` : "";
@@ -295,18 +317,33 @@ IP="$REMOTE_ADDR"
 MAC=$(awk -v ip="$IP" '$3==ip {print $2; exit}' /tmp/dhcp.leases 2>/dev/null)
 [ -n "$MAC" ] || MAC=$(ip neigh show "$IP" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="lladdr"){print $(i+1); exit}}')
 MAC=$(echo "$MAC" | tr 'A-F' 'a-f' | grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
-LINE=""; [ -n "$MAC" ] && LINE=$(grep "^$MAC|" /tmp/netctl.bills 2>/dev/null | head -n 1)
+LINE=""; ON=""
+[ -n "$MAC" ] && LINE=$(grep "^$MAC|" /tmp/netctl.bills 2>/dev/null | head -n 1)
+[ -n "$MAC" ] && [ -z "$LINE" ] && ON=$(grep "^$MAC|" /tmp/netctl.active 2>/dev/null | head -n 1)
 echo "Content-Type: text/html; charset=utf-8"
 echo "Cache-Control: no-store"
 echo ""
 echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>আপনার বিল</title><style>${PAGE_CSS}</style></head><body><div class="c">'
-if [ -z "$LINE" ]; then
+if [ -n "$ON" ]; then
+  IFS='|' read -r M NAME UNTIL EXT <<EOF2
+$ON
+EOF2
+  echo "<div class='lbl'>$NAME</div><div class='i'>&#9989;</div><h1>আপনার ইন্টারনেট চালু আছে</h1>"
+  if [ -z "$UNTIL" ]; then
+    echo '<p>আপনার সংযোগের কোনো মেয়াদ নেই।</p>'
+  else
+    echo "<div class='lbl'>ইন্টারনেট চালু থাকবে</div><div class='total until'>$UNTIL</div><div class='lbl'>পর্যন্ত</div>"
+    [ "$EXT" = "1" ] && echo '<p>আপনাকে অতিরিক্ত সময় দেওয়া হয়েছে। এই সময়ের মধ্যে বিল পরিশোধ করুন।</p>'
+    echo '<p>এর আগে বিল পরিশোধ করলে সংযোগ চালু থাকবে।</p>'
+  fi
+elif [ -z "$LINE" ]; then
   echo '<h1>বিলের তথ্য পাওয়া যায়নি</h1><p>কিছুক্ষণ পর আবার চেষ্টা করুন অথবা যোগাযোগ করুন।</p>'
 else
-  IFS='|' read -r M NAME TOTAL BEHIND FEE MONTHS ST <<EOF2
+  IFS='|' read -r M NAME TOTAL BEHIND FEE MONTHS ST OFF <<EOF2
 $LINE
 EOF2
   echo "<div class='lbl'>$NAME</div>"
+  [ -n "$OFF" ] && echo "<div class='lbl'>ইন্টারনেট চালু ছিল $OFF পর্যন্ত</div>"
   if [ "$BEHIND" = "০" ]; then
     echo '<h1>আপনার সংযোগ বন্ধ রাখা হয়েছে</h1><p>বিস্তারিত জানতে যোগাযোগ করুন।</p>'
   else
@@ -350,7 +387,8 @@ S=$(head -n 1 "$R" | cut -d' ' -f3)
   if [ -n "$K" ]; then echo "add element inet netctl known { $K }"; fi
   if [ "$S" = "1" ]; then echo 'add element inet netctl guard { "br-lan" }'; fi
 } > /tmp/netctl.cmd
-grep '^D ' "$R" | cut -c3- > /tmp/netctl.bills.new && mv /tmp/netctl.bills.new /tmp/netctl.bills
+grep '^D ' "$R" | cut -c3- > /tmp/netctl.bills.new; mv /tmp/netctl.bills.new /tmp/netctl.bills
+grep '^A ' "$R" | cut -c3- > /tmp/netctl.active.new; mv /tmp/netctl.active.new /tmp/netctl.active
 nft -f /tmp/netctl.cmd && echo "$(date) ok, blocked: $(head -n 1 "$R" | cut -d' ' -f2), block unknown: $S" > /tmp/netctl.last
 NETCTL_EOF
 chmod 755 /usr/bin/netctl-sync
