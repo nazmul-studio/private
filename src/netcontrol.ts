@@ -60,6 +60,24 @@ async function blockedMacs(env: Env, now: number, dueDay: number): Promise<strin
   return (results as { mac: string }[]).map((r) => r.mac);
 }
 
+// Per-device bill for the router's "see your bill" page. One line per blocked device:
+// "D mac|name|total|behind|fee|month list|status" — all text is already HTML-escaped and free of "|" and newlines.
+const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
+const bn = (n: number | string) => String(n).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
+const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+const bnYm = (ym: string) => { const [y, m] = ym.split("-").map(Number); return `${BN_MONTHS[m - 1]} ${bn(y)}`; };
+const field = (v: string) => escHtml(v).replace(/[|\r\n;]/g, " ");
+async function billLines(env: Env, now: number, dueDay: number): Promise<string[]> {
+  const req = requiredMonth(now, dueDay);
+  const { results } = await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block FROM net_devices d JOIN net_customers c ON c.id=d.customer_id WHERE c.enabled=0 OR c.manual_block=1 OR (c.fee>0 AND c.paid_through<?) ORDER BY d.mac").bind(req).all();
+  return (results as { mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number }[]).map((r) => {
+    const st = customerStatus(r, now, dueDay), months: string[] = [];
+    for (let i = 1; i <= Math.min(st.behind, 12); i++) months.push(`${bnYm(addMonths(r.paid_through, i))} – ৳${bn(r.fee)}`);
+    if (st.behind > 12) months.push(`আরও ${bn(st.behind - 12)} মাস`);
+    return `D ${r.mac}|${field(r.name)}|${bn(st.behind * r.fee)}|${bn(st.behind)}|${bn(r.fee)}|${months.map(field).join(";")}|${st.status}`;
+  });
+}
+
 export async function handleNet(req: Request, env: Env, a: { sh: string }): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, m = req.method, now = Date.now(), ipH = await ipHash(env, req);
   await ensureSchema(env);
@@ -183,18 +201,20 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   if (!(await routerAuth(req, env))) return text("ERR bad_key\n", 403);
 
   // Called every minute by /usr/bin/netctl-sync. Body = /tmp/dhcp.leases.
-  // Answer: "OK <blocked count> <block unknown 0|1>", then "B <mac>" per blocked device and "K <mac>" per registered device.
+  // Answer: "OK <blocked count> <block unknown 0|1>", then "B <mac>" per blocked device, "K <mac>" per registered device
+  // and "D ..." per blocked device with its bill (see billLines).
   // Blocked registered devices see the billing page; with block_unknown=1, devices not registered at all see the new-user page.
   if (p === "/api/net/router/sync" && m === "POST") {
     if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
     const leases = parseLeases(await req.text().catch(() => ""));
     const s = await settings(env), macs = await blockedMacs(env, now, s.due_day);
     const known = ((await env.DB.prepare("SELECT mac FROM net_devices ORDER BY mac").all()).results as { mac: string }[]).map((r) => r.mac);
+    const bills = await billLines(env, now, s.due_day);
     await env.DB.batch([
       ...leases.map((l) => env.DB.prepare("INSERT INTO net_seen(mac,ip,host,last_seen) VALUES(?,?,?,?) ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, host=CASE WHEN excluded.host<>'' THEN excluded.host ELSE net_seen.host END, last_seen=excluded.last_seen").bind(l.mac, l.ip, l.host, now)),
       env.DB.prepare("UPDATE net_router SET last_sync=?, last_count=? WHERE id=1").bind(now, macs.length),
     ]);
-    return text(`OK ${macs.length} ${s.block_unknown}\n${macs.map((x) => `B ${x}\n`).join("")}${known.map((x) => `K ${x}\n`).join("")}`);
+    return text(`OK ${macs.length} ${s.block_unknown}\n${macs.map((x) => `B ${x}\n`).join("")}${known.map((x) => `K ${x}\n`).join("")}${bills.map((x) => x + "\n").join("")}`);
   }
 
   // One-time installer: wget -qO- "<origin>/api/net/router/install?k=<key>" | sh
@@ -202,22 +222,25 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   return text("ERR not_found\n", 404);
 }
 
-function noticePage(title: string, message: string, extra: string, contact: string): string {
+const PAGE_CSS = `body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;width:100%;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{display:block;margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}.big{display:block;margin-top:20px;padding:18px;border-radius:14px;background:#22c55e;color:#04140a;text-decoration:none;font-size:20px;font-weight:800}.total{font-size:56px;font-weight:900;margin:8px 0;color:#fbbf24}.lbl{font-size:15px;color:rgba(255,255,255,.7)}ul{list-style:none;padding:0;margin:16px 0 0;text-align:left}li{padding:8px 0;border-top:1px solid rgba(255,255,255,.1);font-size:14px;color:rgba(255,255,255,.8)}.back{display:inline-block;margin-top:16px;color:rgba(255,255,255,.6);font-size:14px}`;
+function noticePage(title: string, message: string, extra: string, contact: string, billButton = false): string {
   const tel = contact.replace(/[^0-9+]/g, "");
   const call = contact ? `<a class="pay" href="tel:${escHtml(tel)}">&#128222; ${escHtml(contact)}</a>` : "";
   const ex = extra ? `<div class="pay">${escHtml(extra)}</div>` : "";
   return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)}</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{display:block;margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}</style></head>
-<body><div class="c"><div class="i">&#9888;&#65039;</div><h1>${escHtml(title)}</h1><p>${escHtml(message)}</p>${ex}${call}</div></body></html>
+<style>${PAGE_CSS}</style></head>
+<body><div class="c"><div class="i">&#9888;&#65039;</div><h1>${escHtml(title)}</h1><p>${escHtml(message)}</p>${billButton ? `<a class="big" href="/cgi-bin/bill">আপনার বিল দেখতে ক্লিক করুন</a>` : ""}${ex}${call}</div></body></html>
 `;
 }
 // Billing page: registered customer whose month is unpaid (or blocked by hand).
-const portalPage = (s: Settings) => noticePage(s.title, s.message, s.pay_info, s.contact);
+const portalPage = (s: Settings) => noticePage(s.title, s.message, s.pay_info, s.contact, true);
 // New-user page: device that is not registered to any customer (only when "block unknown devices" is on).
 const newUserPage = (s: Settings) => noticePage(s.new_title, s.new_message, "", s.contact);
 
 function installScript(origin: string, key: string, s: Settings): string {
   const page = portalPage(s).replace(/NETCTL_EOF/g, ""), page2 = newUserPage(s).replace(/NETCTL_EOF/g, "");
+  // pay info + contact for the bill page; "'" removed because the CGI prints it inside single quotes.
+  const PAY_CONTACT = ((s.pay_info ? `<div class="pay">${escHtml(s.pay_info)}</div>` : "") + (s.contact ? `<a class="pay" href="tel:${escHtml(s.contact.replace(/[^0-9+]/g, ""))}">&#128222; ${escHtml(s.contact)}</a>` : "")).replace(/'/g, "&#39;").replace(/NETCTL_EOF/g, "");
   return `#!/bin/sh
 # Network Control installer for OpenWrt (generated by your vault). Safe to run again: it replaces its own files only.
 set -e
@@ -264,6 +287,38 @@ uci add_list uhttpd.netctl.listen_http='0.0.0.0:8081'
 uci set uhttpd.netctl.home='/www-netctl'
 uci set uhttpd.netctl.error_page='/index.html'
 uci set uhttpd.netctl.no_dirlists='1'
+mkdir -p /www-netctl/cgi-bin
+cat > /www-netctl/cgi-bin/bill <<'NETCTL_EOF'
+#!/bin/sh
+# Shows the bill of the phone that opens it: IP -> MAC (DHCP leases / neighbour table) -> line in /tmp/netctl.bills.
+IP="$REMOTE_ADDR"
+MAC=$(awk -v ip="$IP" '$3==ip {print $2; exit}' /tmp/dhcp.leases 2>/dev/null)
+[ -n "$MAC" ] || MAC=$(ip neigh show "$IP" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="lladdr"){print $(i+1); exit}}')
+MAC=$(echo "$MAC" | tr 'A-F' 'a-f' | grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
+LINE=""; [ -n "$MAC" ] && LINE=$(grep "^$MAC|" /tmp/netctl.bills 2>/dev/null | head -n 1)
+echo "Content-Type: text/html; charset=utf-8"
+echo "Cache-Control: no-store"
+echo ""
+echo '<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>আপনার বিল</title><style>${PAGE_CSS}</style></head><body><div class="c">'
+if [ -z "$LINE" ]; then
+  echo '<h1>বিলের তথ্য পাওয়া যায়নি</h1><p>কিছুক্ষণ পর আবার চেষ্টা করুন অথবা যোগাযোগ করুন।</p>'
+else
+  IFS='|' read -r M NAME TOTAL BEHIND FEE MONTHS ST <<EOF2
+$LINE
+EOF2
+  echo "<div class='lbl'>$NAME</div>"
+  if [ "$BEHIND" = "০" ]; then
+    echo '<h1>আপনার সংযোগ বন্ধ রাখা হয়েছে</h1><p>বিস্তারিত জানতে যোগাযোগ করুন।</p>'
+  else
+    echo "<div class='lbl'>মোট বকেয়া বিল</div><div class='total'>৳$TOTAL</div><div class='lbl'>$BEHIND মাসের বিল বাকি · মাসিক ৳$FEE</div><ul>"
+    echo "$MONTHS" | tr ';' '\n' | while read -r L; do [ -n "$L" ] && echo "<li>$L</li>"; done
+    echo '</ul>'
+  fi
+fi
+echo '${PAY_CONTACT}<a class="back" href="/">&larr; ফিরে যান</a></div></body></html>'
+NETCTL_EOF
+chmod 755 /www-netctl/cgi-bin/bill
+uci set uhttpd.netctl.cgi_prefix='/cgi-bin'
 cat > /www-netctl-new/index.html <<'NETCTL_EOF'
 ${page2}NETCTL_EOF
 uci -q delete uhttpd.netctlnew || true
@@ -295,6 +350,7 @@ S=$(head -n 1 "$R" | cut -d' ' -f3)
   if [ -n "$K" ]; then echo "add element inet netctl known { $K }"; fi
   if [ "$S" = "1" ]; then echo 'add element inet netctl guard { "br-lan" }'; fi
 } > /tmp/netctl.cmd
+grep '^D ' "$R" | cut -c3- > /tmp/netctl.bills.new && mv /tmp/netctl.bills.new /tmp/netctl.bills
 nft -f /tmp/netctl.cmd && echo "$(date) ok, blocked: $(head -n 1 "$R" | cut -d' ' -f2), block unknown: $S" > /tmp/netctl.last
 NETCTL_EOF
 chmod 755 /usr/bin/netctl-sync
