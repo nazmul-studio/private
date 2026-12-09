@@ -31,3 +31,9 @@ test("customer validation", () => {
   assert.ok(validYm("2026-01") && !validYm("26-01") && !validYm("2026-1"));
   assert.equal(escHtml(`<a href="x">'&`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;");
 });
+test("fee 0 is a free connection that never expires", () => {
+  const ms = Date.parse("2026-12-15T06:00:00Z");
+  assert.equal(customerStatus({ enabled: 1, manual_block: 0, fee: 0, paid_through: "2025-01" }, ms, 10).status, "active");
+  assert.equal(customerStatus({ enabled: 1, manual_block: 1, fee: 0, paid_through: "2025-01" }, ms, 10).status, "blocked");
+  assert.equal(customerStatus({ enabled: 1, manual_block: 0, fee: 500, paid_through: "2025-01" }, ms, 10).status, "expired");
+});
