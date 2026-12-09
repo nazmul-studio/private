@@ -8,14 +8,22 @@ import { customerStatus, requiredMonth, dhakaNow, addMonths, monthDiff, validCus
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Env = any;
 type Cust = { id: number; name: string; phone: string | null; package: string | null; fee: number; paid_through: string; enabled: number; manual_block: number; note: string | null; created_at: number; updated_at: number };
-type Settings = { due_day: number; title: string; message: string; pay_info: string };
+type Settings = { due_day: number; title: string; message: string; pay_info: string; block_unknown: number; new_title: string; new_message: string; contact: string };
 const H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const T = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: H });
 const text = (d: string, status = 200) => new Response(d, { status, headers: T });
 const ipHash = async (env: Env, req: Request) => (await hmacHex(env.AUDIT_SALT || env.SETUP_TOKEN || "private-vault", req.headers.get("CF-Connecting-IP") ?? "")).slice(0, 16);
 const hit = async (env: Env, name: string, limit: number, win: number) => ((await (await env.SECURITY.get(env.SECURITY.idFromName(name)).fetch(`https://do/hit?limit=${limit}&win=${win}`, { method: "POST" })).json()) as { ok: boolean }).ok;
-const settings = async (env: Env): Promise<Settings> => ((await env.DB.prepare("SELECT due_day, title, message, pay_info FROM net_settings WHERE id=1").first()) as Settings | null) ?? { due_day: 10, title: "আপনার প্যাকেজের মেয়াদ শেষ", message: "ইন্টারনেট আবার চালু করতে বিল পরিশোধ করুন।", pay_info: "" };
+// Defaults for the new-user page (unknown devices). Stored in net_kv so older databases need no ALTER TABLE.
+const NEW_DEFAULTS = { block_unknown: "0", new_title: "আপনি এখনো অনুমতি পাননি", new_message: "এই Wi‑Fi ব্যবহারের জন্য আপনার ডিভাইস এখনো যুক্ত করা হয়নি এবং আপনি কোনো টাকাও জমা দেননি। ইন্টারনেট চালু করতে নিচের নম্বরে যোগাযোগ করুন।", contact: "" };
+const settings = async (env: Env): Promise<Settings> => {
+  const base = ((await env.DB.prepare("SELECT due_day, title, message, pay_info FROM net_settings WHERE id=1").first()) as Omit<Settings, "block_unknown" | "new_title" | "new_message" | "contact"> | null) ?? { due_day: 10, title: "আপনার প্যাকেজের মেয়াদ শেষ", message: "ইন্টারনেট আবার চালু করতে বিল পরিশোধ করুন।", pay_info: "" };
+  const kv: Record<string, string> = { ...NEW_DEFAULTS };
+  for (const r of ((await env.DB.prepare("SELECT k, v FROM net_kv").all()).results as { k: string; v: string }[])) kv[r.k] = r.v;
+  return { ...base, block_unknown: kv.block_unknown === "1" ? 1 : 0, new_title: kv.new_title, new_message: kv.new_message, contact: kv.contact };
+};
+const setKv = (env: Env, k: string, v: string) => env.DB.prepare("INSERT INTO net_kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(k, v);
 
 // Same statements as migrations/0011_network.sql, applied on first use so the section works even if the migration was not run by hand
 // (the owner manages everything from a phone). Every statement is IF NOT EXISTS / OR IGNORE, so running it again changes nothing.
@@ -35,11 +43,12 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_net_audit_at ON net_audit(at)",
   "CREATE TRIGGER IF NOT EXISTS net_audit_no_update BEFORE UPDATE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END",
   "CREATE TRIGGER IF NOT EXISTS net_audit_no_delete BEFORE DELETE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END",
+  "CREATE TABLE IF NOT EXISTS net_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
 ];
 let schemaOk = false;
 async function ensureSchema(env: Env) {
   if (schemaOk) return;
-  try { await env.DB.prepare("SELECT 1 FROM net_audit LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
+  try { await env.DB.prepare("SELECT 1 FROM net_kv LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
   await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
   schemaOk = true;
 }
@@ -47,7 +56,7 @@ async function ensureSchema(env: Env) {
 // Every MAC that must not get internet right now.
 async function blockedMacs(env: Env, now: number, dueDay: number): Promise<string[]> {
   const req = requiredMonth(now, dueDay);
-  const { results } = await env.DB.prepare("SELECT d.mac FROM net_devices d JOIN net_customers c ON c.id=d.customer_id WHERE c.enabled=0 OR c.manual_block=1 OR c.paid_through<? ORDER BY d.mac").bind(req).all();
+  const { results } = await env.DB.prepare("SELECT d.mac FROM net_devices d JOIN net_customers c ON c.id=d.customer_id WHERE c.enabled=0 OR c.manual_block=1 OR (c.fee>0 AND c.paid_through<?) ORDER BY d.mac").bind(req).all();
   return (results as { mac: string }[]).map((r) => r.mac);
 }
 
@@ -136,7 +145,15 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
     if (!Number.isInteger(due) || due < 1 || due > 28) return bad("due_day");
     const title = cleanText(b.title, 80), message = cleanText(b.message, 400), pay = cleanText(b.pay_info, 200);
     if (!title) return bad("title"); if (!message) return bad("message");
-    await env.DB.batch([env.DB.prepare("UPDATE net_settings SET due_day=?, title=?, message=?, pay_info=?, updated_at=? WHERE id=1").bind(due, title, message, pay, now), audit("settings")]);
+    const cur = await settings(env);
+    const newTitle = b.new_title === undefined ? cur.new_title : cleanText(b.new_title, 80), newMsg = b.new_message === undefined ? cur.new_message : cleanText(b.new_message, 400);
+    const contact = b.contact === undefined ? cur.contact : cleanText(b.contact, 60), strict = b.block_unknown === undefined ? cur.block_unknown : b.block_unknown === true ? 1 : 0;
+    if (!newTitle) return bad("new_title"); if (!newMsg) return bad("new_message");
+    await env.DB.batch([
+      env.DB.prepare("UPDATE net_settings SET due_day=?, title=?, message=?, pay_info=?, updated_at=? WHERE id=1").bind(due, title, message, pay, now),
+      setKv(env, "new_title", newTitle), setKv(env, "new_message", newMsg), setKv(env, "contact", contact), setKv(env, "block_unknown", String(strict)),
+      audit(strict !== cur.block_unknown ? (strict ? "settings_block_unknown_on" : "settings_block_unknown_off") : "settings"),
+    ]);
     return json({ ok: true });
   }
 
@@ -165,16 +182,19 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   await ensureSchema(env);
   if (!(await routerAuth(req, env))) return text("ERR bad_key\n", 403);
 
-  // Called every minute by /usr/bin/netctl-sync. Body = /tmp/dhcp.leases. Answer = "OK <n>" then one blocked MAC per line.
+  // Called every minute by /usr/bin/netctl-sync. Body = /tmp/dhcp.leases.
+  // Answer: "OK <blocked count> <block unknown 0|1>", then "B <mac>" per blocked device and "K <mac>" per registered device.
+  // Blocked registered devices see the billing page; with block_unknown=1, devices not registered at all see the new-user page.
   if (p === "/api/net/router/sync" && m === "POST") {
     if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
     const leases = parseLeases(await req.text().catch(() => ""));
     const s = await settings(env), macs = await blockedMacs(env, now, s.due_day);
+    const known = ((await env.DB.prepare("SELECT mac FROM net_devices ORDER BY mac").all()).results as { mac: string }[]).map((r) => r.mac);
     await env.DB.batch([
       ...leases.map((l) => env.DB.prepare("INSERT INTO net_seen(mac,ip,host,last_seen) VALUES(?,?,?,?) ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, host=CASE WHEN excluded.host<>'' THEN excluded.host ELSE net_seen.host END, last_seen=excluded.last_seen").bind(l.mac, l.ip, l.host, now)),
       env.DB.prepare("UPDATE net_router SET last_sync=?, last_count=? WHERE id=1").bind(now, macs.length),
     ]);
-    return text(`OK ${macs.length}\n${macs.map((x) => x + "\n").join("")}`);
+    return text(`OK ${macs.length} ${s.block_unknown}\n${macs.map((x) => `B ${x}\n`).join("")}${known.map((x) => `K ${x}\n`).join("")}`);
   }
 
   // One-time installer: wget -qO- "<origin>/api/net/router/install?k=<key>" | sh
@@ -182,45 +202,60 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   return text("ERR not_found\n", 404);
 }
 
-function portalPage(s: Settings): string {
-  const pay = s.pay_info ? `<div class="pay">${escHtml(s.pay_info)}</div>` : "";
-  return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(s.title)}</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}</style></head>
-<body><div class="c"><div class="i">&#9888;&#65039;</div><h1>${escHtml(s.title)}</h1><p>${escHtml(s.message)}</p>${pay}</div></body></html>
+function noticePage(title: string, message: string, extra: string, contact: string): string {
+  const tel = contact.replace(/[^0-9+]/g, "");
+  const call = contact ? `<a class="pay" href="tel:${escHtml(tel)}">&#128222; ${escHtml(contact)}</a>` : "";
+  const ex = extra ? `<div class="pay">${escHtml(extra)}</div>` : "";
+  return `<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)}</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{display:block;margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}</style></head>
+<body><div class="c"><div class="i">&#9888;&#65039;</div><h1>${escHtml(title)}</h1><p>${escHtml(message)}</p>${ex}${call}</div></body></html>
 `;
 }
+// Billing page: registered customer whose month is unpaid (or blocked by hand).
+const portalPage = (s: Settings) => noticePage(s.title, s.message, s.pay_info, s.contact);
+// New-user page: device that is not registered to any customer (only when "block unknown devices" is on).
+const newUserPage = (s: Settings) => noticePage(s.new_title, s.new_message, "", s.contact);
 
 function installScript(origin: string, key: string, s: Settings): string {
-  const page = portalPage(s).replace(/NETCTL_EOF/g, "");
+  const page = portalPage(s).replace(/NETCTL_EOF/g, ""), page2 = newUserPage(s).replace(/NETCTL_EOF/g, "");
   return `#!/bin/sh
 # Network Control installer for OpenWrt (generated by your vault). Safe to run again: it replaces its own files only.
 set -e
 echo "[1/5] Saving router key"
-mkdir -p /etc/netctl /www-netctl
+mkdir -p /etc/netctl /www-netctl /www-netctl-new
 cat > /etc/netctl/config <<'NETCTL_EOF'
 URL='${origin}'
 KEY='${key}'
 NETCTL_EOF
 chmod 600 /etc/netctl/config
 
-echo "[2/5] Firewall rules (blocked MACs: no internet, web traffic goes to the notice page)"
+echo "[2/5] Firewall rules (unpaid: billing page; unknown devices: new-user page when enabled)"
 cat > /etc/netctl/netctl.nft <<'NETCTL_EOF'
 table inet netctl {
   set blocked { type ether_addr; }
+  set known { type ether_addr; }
+  set guard { type ifname; }
   chain fwd {
     type filter hook forward priority -5; policy accept;
     ether saddr @blocked drop
+    iifname @guard ether saddr != @known drop
   }
   chain pre {
     type nat hook prerouting priority -105; policy accept;
+    fib daddr type local accept
     ether saddr @blocked udp dport 53 redirect to :53
     ether saddr @blocked tcp dport 53 redirect to :53
     ether saddr @blocked tcp dport 80 redirect to :8081
+    iifname @guard ether saddr != @known udp dport 53 redirect to :53
+    iifname @guard ether saddr != @known tcp dport 53 redirect to :53
+    iifname @guard ether saddr != @known tcp dport 80 redirect to :8082
   }
 }
 NETCTL_EOF
+nft delete table inet netctl 2>/dev/null || true
+nft -f /etc/netctl/netctl.nft
 
-echo "[3/5] Notice page on port 8081"
+echo "[3/5] Billing page on port 8081, new-user page on port 8082"
 cat > /www-netctl/index.html <<'NETCTL_EOF'
 ${page}NETCTL_EOF
 uci -q delete uhttpd.netctl || true
@@ -229,23 +264,38 @@ uci add_list uhttpd.netctl.listen_http='0.0.0.0:8081'
 uci set uhttpd.netctl.home='/www-netctl'
 uci set uhttpd.netctl.error_page='/index.html'
 uci set uhttpd.netctl.no_dirlists='1'
+cat > /www-netctl-new/index.html <<'NETCTL_EOF'
+${page2}NETCTL_EOF
+uci -q delete uhttpd.netctlnew || true
+uci set uhttpd.netctlnew=uhttpd
+uci add_list uhttpd.netctlnew.listen_http='0.0.0.0:8082'
+uci set uhttpd.netctlnew.home='/www-netctl-new'
+uci set uhttpd.netctlnew.error_page='/index.html'
+uci set uhttpd.netctlnew.no_dirlists='1'
 uci commit uhttpd
 /etc/init.d/uhttpd restart
 
 echo "[4/5] Sync script (runs every minute)"
 cat > /usr/bin/netctl-sync <<'NETCTL_EOF'
 #!/bin/sh
-# Pulls the blocked-MAC list from the vault and sends the DHCP leases. If the vault cannot be reached the last list stays in force.
+# Pulls the blocked and registered MAC lists from the vault and sends the DHCP leases. If the vault cannot be reached the last lists stay in force.
 . /etc/netctl/config
-nft list table inet netctl >/dev/null 2>&1 || nft -f /etc/netctl/netctl.nft
+nft list set inet netctl guard >/dev/null 2>&1 || { nft delete table inet netctl 2>/dev/null; nft -f /etc/netctl/netctl.nft; }
 L=/tmp/dhcp.leases; [ -f "$L" ] || : > "$L"
 R=/tmp/netctl.resp
 rm -f "$R"
 wget -q -T 25 -O "$R" --post-file="$L" "$URL/api/net/router/sync?k=$KEY" || { echo "$(date) unreachable" > /tmp/netctl.last; exit 0; }
 [ "$(head -n 1 "$R" | cut -d' ' -f1)" = "OK" ] || { echo "$(date) bad answer: $(head -n 1 "$R")" > /tmp/netctl.last; exit 0; }
-M=$(tail -n +2 "$R" | grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' | tr '\\n' ',' | sed 's/,$//')
-{ echo "flush set inet netctl blocked"; if [ -n "$M" ]; then echo "add element inet netctl blocked { $M }"; fi; } > /tmp/netctl.cmd
-nft -f /tmp/netctl.cmd && echo "$(date) ok, blocked: $(head -n 1 "$R" | cut -d' ' -f2)" > /tmp/netctl.last
+B=$(grep -E '^B ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | tr '\\n' ',' | sed 's/,$//')
+K=$(grep -E '^K ([0-9a-f]{2}:){5}[0-9a-f]{2}$' "$R" | cut -d' ' -f2 | tr '\\n' ',' | sed 's/,$//')
+S=$(head -n 1 "$R" | cut -d' ' -f3)
+{
+  echo "flush set inet netctl blocked"; echo "flush set inet netctl known"; echo "flush set inet netctl guard"
+  if [ -n "$B" ]; then echo "add element inet netctl blocked { $B }"; fi
+  if [ -n "$K" ]; then echo "add element inet netctl known { $K }"; fi
+  if [ "$S" = "1" ]; then echo 'add element inet netctl guard { "br-lan" }'; fi
+} > /tmp/netctl.cmd
+nft -f /tmp/netctl.cmd && echo "$(date) ok, blocked: $(head -n 1 "$R" | cut -d' ' -f2), block unknown: $S" > /tmp/netctl.last
 NETCTL_EOF
 chmod 755 /usr/bin/netctl-sync
 touch /etc/crontabs/root
