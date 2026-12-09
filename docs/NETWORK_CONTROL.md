@@ -10,6 +10,7 @@ Sidebar → Wi‑Fi icon. The panel is in English: customers, their devices (MAC
 - The router key is generated in the panel (Router tab), shown once, and only its SHA-256 is stored (`net_router`). Generating a new key disables the old one.
 
 ## Per-user bill page
+When a blocked phone opens the sign-in page, the billing page forwards it straight to its own bill (`/cgi-bin/bill`), so the customer sees the total due without tapping; the button stays as a fallback. If the phone's bill line has not reached the router yet, the bill page shows the generic title and message from Settings instead.
 The billing page has a big "আপনার বিল দেখতে ক্লিক করুন" button. It opens `/cgi-bin/bill` on the router, which finds the phone's MAC from its IP and shows that customer's total due in large Bangla digits, with the unpaid months listed below, plus payment info and contact. The router gets the bills from the vault with every minute's sync (`/tmp/netctl.bills`), so a payment marked in the panel shows up within a minute.
 
 ## When the net turns off, and extra time
