@@ -12,7 +12,7 @@
  *    the Vault's own click handler in app.js never reacts to them.
  */
 import * as api from './api.js';
-import { cloneDefaults, normalizeSettings, PERSONALITIES } from './contracts.js';
+import { cloneDefaults, normalizeSettings, PERSONALITIES, CONTEXT } from './contracts.js';
 import { esc, ic, mark, statusPill } from './views/ui.js';
 import { dashboardView } from './views/dashboard.js';
 import { chatView, chatSide, threadHTML, messageHTML } from './views/chat.js';
@@ -38,6 +38,21 @@ const setPath = (o, p, v) => { const ks = p.split('.'), last = ks.pop(); ks.redu
 const sectionOf = (key) => Object.keys(SECTIONS).find((s) => SECTIONS[s].includes(key.split('.')[0]));
 const tmpId = () => 'local-' + Math.random().toString(36).slice(2, 10);
 const THEME_KEY = 'pai-theme'; // UI preference only (light/dark); no conversation data is ever kept in the browser
+
+/**
+ * The recent turns sent with every request (the server keeps nothing between requests): everything up to and including the message being
+ * answered, without failed or still-streaming turns, newest turns first within CONTEXT limits. The server applies its own limits too.
+ */
+function contextFor(messages, user) {
+  const at = messages.indexOf(user), upto = at < 0 ? messages : messages.slice(0, at + 1);
+  const keep = upto.filter((m) => m === user || (m.content && m.status !== 'failed' && m.status !== 'streaming'));
+  const out = []; let chars = 0;
+  for (let i = keep.length - 1; i >= 0 && out.length < CONTEXT.maxMessages; i--) {
+    const m = keep[i]; if (out.length && chars + m.content.length > CONTEXT.maxChars) break;
+    out.unshift({ role: m.role, content: m.content }); chars += m.content.length;
+  }
+  return out;
+}
 
 class PrivateAI {
   constructor(host) {
@@ -270,8 +285,10 @@ class PrivateAI {
     const ai = { id: tmpId(), role: 'assistant', content: '', status: 'streaming' };
     chatRef.messages.push(ai); s.sending = true; s.abort = new AbortController(); this.renderThread();
     try {
+      const rules = s.settings.globalRules, mdl = s.settings.model;
       const res = await api.sendMessage({
-        conversationId: chatRef.id, message, personalityId: s.settings.personalityId, regenerate, editMessageId, signal: s.abort.signal,
+        conversationId: chatRef.id, message, messages: contextFor(chatRef.messages, user), personalityId: s.settings.personalityId, regenerate, editMessageId, signal: s.abort.signal,
+        settings: { globalRules: { instructions: rules.instructions, religiousRules: rules.religiousRules }, customPersonality: clone(s.settings.customPersonality), model: { temperature: mdl.temperature, maxTokens: mdl.maxTokens } },
         onEvent: (ev) => {
           if (ev.type === 'meta') {
             if (ev.conversationId) chatRef.id = String(ev.conversationId);
@@ -345,7 +362,11 @@ class PrivateAI {
       for (const k of SECTIONS[section]) { this.s.saved[k] = clone(fresh[k]); this.s.settings[k] = clone(fresh[k]); }
       this.s.dirty[section] = false; this.toast('Saved.');
     } catch (e) {
-      if (e instanceof api.NotConnectedError) { this.lostConnection(); this.toast('Not saved. The Private AI backend isn\u2019t connected yet.'); }
+      if (e instanceof api.ApiError && e.code === 'settings_not_persisted') { // the server keeps no settings: they stay in this tab and are sent with each message
+        for (const k of SECTIONS[section]) this.s.saved[k] = clone(this.s.settings[k]);
+        this.s.dirty[section] = false; this.toast('Applied to this tab only. Settings aren\u2019t stored on the server.');
+      }
+      else if (e instanceof api.NotConnectedError) { this.lostConnection(); this.toast('Not saved. The Private AI backend isn\u2019t connected yet.'); }
       else this.toast('Not saved. ' + e.message);
     }
     this.render();

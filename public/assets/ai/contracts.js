@@ -1,29 +1,32 @@
 /**
  * PRIVATE AI — shared contracts (frontend only).
  *
- * These shapes describe what the future backend (Cloudflare Worker + Workers AI + D1) is expected to accept and return.
+ * These shapes describe what the Worker (Cloudflare Workers AI, no database) accepts and returns.
  * Nothing here is sample data: there are no example conversations, messages or usage numbers. Only defaults for settings.
- * See docs/PRIVATE_AI_FRONTEND.md for the full API contract.
+ * See docs/PRIVATE_AI_FRONTEND.md for the full API contract and docs/PRIVATE_AI_QWEN.md for the Qwen backend.
  */
 
 /** API routes. The frontend never calls any other AI endpoint and never holds an API key. */
 export const ENDPOINTS = Object.freeze({
-  chat: '/api/private-ai/chat',            // POST   send / regenerate / edit (JSON or text/event-stream)
-  chats: '/api/private-ai/chats',          // GET    list conversations (?q= search)
-  chat1: (id) => `/api/private-ai/chats/${encodeURIComponent(id)}`, // GET one, DELETE one
+  chat: '/api/private-ai/chat',            // POST   send / regenerate / edit (text/event-stream, or JSON)
+  chats: '/api/private-ai/chats',          // GET    list conversations (always empty: nothing is stored)
+  chat1: (id) => `/api/private-ai/chats/${encodeURIComponent(id)}`, // GET one, DELETE one (conversations are not stored)
   settings: '/api/private-ai/settings',    // GET / PUT
   usage: '/api/private-ai/usage',          // GET
 });
 
-/** Preferred model. "Connected" is never claimed here; connection state comes only from a real API response. */
+/** Default model. The server decides the real model (AI_MODEL); "Connected" is never claimed here, it comes only from a real API response. */
 export const MODEL_INFO = Object.freeze({
-  name: 'GLM-4.7-Flash',
-  id: '@cf/zai-org/glm-4.7-flash',
+  name: 'Qwen 3.8 27B',
+  id: '@cf/qwen/qwen3.8-27b',
   provider: 'Cloudflare Workers AI',
-  vendor: 'Z.ai',
-  contextWindow: 131072,
-  description: 'Fast multilingual text-generation model tuned for dialogue, instruction following and multi-turn reasoning. Runs on Cloudflare Workers AI through a server-side binding, so no API key ever reaches the browser.',
+  vendor: 'Qwen (Alibaba)',
+  contextWindow: 262144,
+  description: 'General-purpose instruction-tuned model with reasoning and vision support, hosted on Cloudflare Workers AI. It runs through a server-side binding, so no API key ever reaches the browser. Private AI uses text chat only.',
 });
+
+/** What the browser sends as conversation context with each request (the server keeps nothing between requests, and applies its own limits too). */
+export const CONTEXT = Object.freeze({ maxMessages: 40, maxChars: 80000 });
 
 /** Global rule layers, highest priority first. Personalities can never disable layers 1 and 2. */
 export const RULE_PRIORITY = Object.freeze([
@@ -63,7 +66,7 @@ export const PERSONALITIES = Object.freeze([
 export const LIMITS = Object.freeze({ message: 16000, rules: 8000, customName: 40, customInstructions: 4000, customTone: 120, tempMin: 0, tempMax: 1.5, tokMin: 128, tokMax: 8192 });
 
 /**
- * Default settings (nothing is saved until the backend exists).
+ * Default settings. The server stores nothing, so edits apply to the open tab only and start from these values again after a reload.
  * @typedef {{
  *   personalityId: 'uncensored'|'secular'|'religious'|'custom',
  *   customPersonality: { name: string, instructions: string, tone: string },
@@ -77,7 +80,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   customPersonality: { name: '', instructions: '', tone: '' },
   globalRules: { instructions: '', religiousRules: '', enabled: true },
   model: { id: MODEL_INFO.id, temperature: 0.7, maxTokens: 2048 },
-  privacy: { historyEnabled: true, encryptedStorage: true },
+  privacy: { historyEnabled: false, encryptedStorage: false },
 });
 
 export const cloneDefaults = () => JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
