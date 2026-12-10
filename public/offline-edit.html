@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="bn" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Offline page | private</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/theme.css">
+  <link rel="stylesheet" href="/assets/net/net.css">
+</head>
+<body class="min-h-screen antialiased">
+  <main class="max-w-xl mx-auto p-4">
+    <div class="nc">
+      <div class="nc-card nc-item">
+        <div class="nc-name">অফলাইন পেজ (ইন্টারনেট না থাকলে দেখাবে)</div>
+        <label class="nc-lbl">শিরোনাম<input class="nc-in" id="title" maxlength="80"></label>
+        <label class="nc-lbl">বার্তা<textarea class="nc-in" id="message" maxlength="400"></textarea></label>
+        <label class="nc-lbl">অতিরিক্ত লেখা (ঐচ্ছিক)<textarea class="nc-in" id="note" maxlength="200"></textarea></label>
+        <div class="nc-row"><button class="nc-btn pri" id="save" disabled>Save</button><a class="nc-btn" href="/api/net/offline/preview" target="_blank" rel="noopener">Preview</a><a class="nc-btn" href="/app.html">Back</a></div>
+        <div class="nc-sub" id="status">Loading…</div>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/assets/net/offline-edit.js"></script>
+</body>
+</html>
