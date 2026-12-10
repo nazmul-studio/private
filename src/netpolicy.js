@@ -11,19 +11,25 @@ export function requiredMonth(ms, dueDay) { const { ym, day } = dhakaNow(ms); re
 // Moment the paid months run out: 00:00 Dhaka time on the due day of the month after paid_through
 // (paid through December, due day 10 -> internet stops at 10 January 00:00).
 export function paidOffAt(paidThrough, dueDay) { return Date.parse(`${addMonths(paidThrough, 1)}-${pad(dueDay)}T00:00:00+06:00`); }
-// status: active | expired (unpaid, fee > 0 only) | blocked (manual) | disabled (connection off)
-// extend_until (ms, optional) = extra time given by hand: an unpaid customer stays active until then.
-// off_at = when the internet stops if nothing changes (null for free customers, who never expire).
+// status: active | expired (unpaid, or the exact end time passed) | blocked (manual) | disabled (connection off)
+// extend_until > 0 (ms) = extra time given by hand: an unpaid customer stays active until then.
+// extend_until < 0 = exact end time set by hand (-ms): the internet stops then, even if that is earlier than the paid date.
+// off_at = when the internet stops if nothing changes (null for free customers without an end time).
 export function customerStatus(c, ms, dueDay) {
-  // fee 0 = free connection (the owner's own devices): never expires, only manual block / disable apply.
+  // fee 0 = free connection (the owner's own devices): never expires unless an exact end time is set.
   const free = Number(c.fee) === 0, req = requiredMonth(ms, dueDay), behind = free ? 0 : Math.max(0, monthDiff(req, c.paid_through));
-  const ext = Number(c.extend_until) || 0, extended = behind > 0 && ext > ms;
-  const status = !c.enabled ? "disabled" : c.manual_block ? "blocked" : behind > 0 && !extended ? "expired" : "active";
-  const off_at = free ? null : Math.max(paidOffAt(c.paid_through, dueDay), ext);
+  const raw = Number(c.extend_until) || 0, end = raw < 0 ? -raw : 0, ext = raw > 0 ? raw : 0;
+  const extended = behind > 0 && (end || ext) > ms;
+  const expired = end ? ms >= end : behind > 0 && !extended;
+  const status = !c.enabled ? "disabled" : c.manual_block ? "blocked" : expired ? "expired" : "active";
+  const off_at = end ? end : free ? null : Math.max(paidOffAt(c.paid_through, dueDay), ext);
   return { status, blocked: status !== "active", behind, required: req, off_at, extended };
 }
 // New extend_until after giving `days` more: counted from the current off time, or from now if already off.
-export function extendBy(c, ms, dueDay, days) { const o = customerStatus(c, ms, dueDay).off_at ?? ms; return Math.max(o, ms) + days * 86400e3; }
+export function extendBy(c, ms, dueDay, days) {
+  const o = customerStatus(c, ms, dueDay).off_at ?? ms, next = Math.max(o, ms) + days * 86400e3;
+  return Number(c.extend_until) < 0 ? -next : next;
+}
 const BN_D = "০১২৩৪৫৬৭৮৯", BN_M = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
 export const bnNum = (n) => String(n).replace(/[0-9]/g, (d) => BN_D[Number(d)]);
 // "৯ জানুয়ারি ২০২৭, রাত ১১:৫৯" (Dhaka time). Used as "... পর্যন্ত চালু", so callers pass off_at - 1 minute.
