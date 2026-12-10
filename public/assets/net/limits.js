@@ -32,20 +32,21 @@ async function load(selected = 0) {
 $('who').addEventListener('change', show);
 $('save').addEventListener('click', async () => {
   $('save').disabled = true;
+  let id = Number($('who').value);
+  // read the form first: reloading the customer list resets these fields
+  const body = { down: Number($('down').value), up: Number($('up').value), hours: Number($('days').value) * 24, clear: $('clear').checked };
   try {
-    let id = Number($('who').value);
     if (!id) {
       const month = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 7);
       id = (await api('/api/net/customers', 'POST', { name: $('name').value, fee: Number($('fee').value), paid_through: month, devices: [{ mac: $('mac').value }] })).id;
-      await load(0).catch(() => {});
-      $('who').value = String(id);
-      $('new').hidden = true;
     }
-    const body = { down: Number($('down').dataset.keep || $('down').value), up: Number($('up').value), hours: Number($('days').value) * 24, clear: $('clear').checked };
     await api('/api/net/limits/' + id, 'PUT', body);
     await load(id);
     say('Saved. প্রায় আধা মিনিটে রাউটারে লাগবে।');
-  } catch (e) { say('Save failed: ' + e.message); }
+  } catch (e) {
+    if (id) await load(id).catch(() => {});
+    say('Save failed: ' + e.message);
+  }
   $('save').disabled = false;
 });
 
