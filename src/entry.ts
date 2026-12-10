@@ -4,6 +4,7 @@
 //  - /api/net/router/* is called by the OpenWrt router with its own router key (no session); /api/net/* (Network Control) needs gate() like the rest
 //  - /api/cards/* (Card Vault), /api/dns/* (NextDNS) and /api/private-ai/* (Private AI, Qwen) are handled by cards.ts / nextdns.ts / qwenchat.js,
 //    but only after gate() confirmed a valid session (idle/absolute expiry, lockdown, maintenance hold) and, for every non-GET request, the Origin and the CSRF token
+//  - the passkey step at sign-in is switched off while PASSKEY_REQUIRED is false (owner's choice)
 import worker from "./index";
 import { classify, record, list } from "./accesslog";
 import { handleCards, cardsCleanup } from "./cards";
@@ -12,12 +13,27 @@ import { handleNet, handleNetRouter } from "./netcontrol";
 import { handleOffline, withOffline } from "./netoffline";
 import { handleLimits, withSpeed } from "./netspeed";
 import { handleQwenChat } from "./qwenchat.js";
-import { sha256, same } from "./crypto";
+import { sha256, same, rand } from "./crypto";
 export { SecurityState } from "./security";
 
 type Env = Parameters<typeof worker.fetch>[1];
 const JSON_H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const deny = (error: string, status: number) => new Response(JSON.stringify({ error }), { status, headers: JSON_H });
+
+// Sign-in with password + secret code (then the emailed code), without a passkey. Set to true to require registered passkeys again.
+const PASSKEY_REQUIRED: boolean = false;
+
+// index.ts asks for a single-use "proof" from the passkey step when a passkey is registered. While the step is off, issue that proof here.
+// Everything else in index.ts still applies: origin, rate limit, Turnstile, password, secret code, lockdown and the emailed code.
+async function withoutPasskey(req: Request, env: Env): Promise<Request> {
+  const b = (await req.clone().json().catch(() => null)) as Record<string, unknown> | null;
+  if (!b || !b.turnstile) return req;
+  const proof = rand(16);
+  await env.DB.prepare("INSERT INTO webauthn_challenges(id,challenge,purpose,expires_at) VALUES(?,'','proof',?)").bind(proof, Date.now() + 60e3).run();
+  const headers = new Headers(req.headers);
+  headers.delete("content-length");
+  return new Request(req, { headers, body: JSON.stringify({ ...b, proof }) });
+}
 
 // Reuses the main Worker's own session check: /api/auth/me answers 200 only for a valid session that is not locked down.
 async function gate(req: Request, env: Env, ctx: ExecutionContext): Promise<Response | { sh: string }> {
@@ -75,7 +91,17 @@ export default {
       try { return await handleQwenChat(req, env, g, ctx); }
       catch { console.error("private_ai_error"); return deny("server_error", 500); } // never log or echo details: they could contain message text
     }
-    const res = await worker.fetch(req, env, ctx);
+    let fwd = req;
+    if (!PASSKEY_REQUIRED) {
+      // The sign-in page skips its passkey step on these two answers.
+      if (p === "/api/auth/passkey/options" && m === "POST") return new Response(JSON.stringify({ required: false }), { headers: JSON_H });
+      if (p === "/api/security/config") {
+        const c = await worker.fetch(req, env, ctx), h = new Headers(c.headers);
+        return new Response(JSON.stringify({ ...((await c.json()) as object), passkeys: false }), { status: c.status, headers: h });
+      }
+      if (p === "/api/auth/login" && m === "POST" && req.headers.get("Origin") === url.origin) fwd = await withoutPasskey(req, env);
+    }
+    const res = await worker.fetch(fwd, env, ctx);
     if (p.startsWith("/api/")) {
       const copy = res.status >= 400 && (res.headers.get("Content-Type") ?? "").includes("json") ? res.clone() : null; // cloned now, read later, so the visitor's response is never delayed
       ctx.waitUntil((async () => {
