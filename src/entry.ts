@@ -10,6 +10,7 @@ import { handleCards, cardsCleanup } from "./cards";
 import { handleDns } from "./nextdns";
 import { handleNet, handleNetRouter } from "./netcontrol";
 import { handleOffline, withOffline } from "./netoffline";
+import { handleLimits, withSpeed } from "./netspeed";
 import { handleQwenChat } from "./qwenchat.js";
 import { sha256, same } from "./crypto";
 export { SecurityState } from "./security";
@@ -52,13 +53,14 @@ export default {
       catch (e) { console.error("cards_error", (e as Error).message); return deny("server_error", 500); } // never echo details
     }
     if (p.startsWith("/api/net/router/") && p !== "/api/net/router/key") {
-      try { return await withOffline(req, env, await handleNetRouter(req, env)); }
+      try { return await withSpeed(req, env, await withOffline(req, env, await handleNetRouter(req, env))); }
       catch (e) { console.error("net_router_error", (e as Error).message); return new Response("ERR server_error\n", { status: 500, headers: { "Content-Type": "text/plain" } }); }
     }
     if (p === "/api/net" || p.startsWith("/api/net/")) {
       const g = await gate(req, env, ctx); if (g instanceof Response) return g;
       try {
         if (p === "/api/net/offline" || p === "/api/net/offline/preview") return await handleOffline(req, env);
+        if (p === "/api/net/limits" || p.startsWith("/api/net/limits/")) return await handleLimits(req, env);
         return await handleNet(req, env, g);
       }
       catch (e) { console.error("net_error", (e as Error).message); return deny("server_error", 500); }
