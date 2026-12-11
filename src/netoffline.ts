@@ -103,6 +103,10 @@ setTimeout(function(){location.reload();},45000);
 }
 
 // Appended to the installer. A separate script and nft table, so the billing/blocking setup stays as it is.
+// Rules for this script (all learned from real bugs): nft chain names must not be nft keywords ("fwd" is one, "pre" is avoided too);
+// the DNS override is committed with uci (dnsmasq does not see uncommitted changes) and removed again at start, so a power cut while
+// offline can never leave the network without DNS; ping alone is not trusted (ISPs filter ICMP), a vault sync in the last 50 s also proves the line is up.
+// Errors: /tmp/netctl.offline.log. State: /tmp/netctl.offline exists while the offline page is active.
 function installPart(html: string): string {
   return `
 echo "[offline] Offline page on port 8083"
@@ -120,55 +124,80 @@ uci commit uhttpd
 /etc/init.d/uhttpd restart
 cat > /usr/bin/netctl-offline <<'NETCTL_OFF_SH'
 #!/bin/sh
-# Runs all the time. 3 failed checks = line down: every name resolves to a dummy address and web requests show the offline page.
+# Runs all the time. 3 failed checks (about 30 s) = line down: every name resolves to a dummy address and web requests show the offline page.
 # The first successful check removes it again. Billing pages are not shown while offline.
 P=/tmp/netctl.offline.pid
 if [ -f $P ] && kill -0 "$(cat $P)" 2>/dev/null; then exit 0; fi
 echo $$ > $P
 STATE=/tmp/netctl.offline
-DNS='dhcp.@dnsmasq[0].address=/#/10.255.255.1'
-online() {
+LOG=/tmp/netctl.offline.log
+DNSV='/#/10.255.255.1'
+ping_ok() {
   ping -c1 -W2 1.1.1.1 >/dev/null 2>&1 || ping -c1 -W2 8.8.8.8 >/dev/null 2>&1 || ping -c1 -W2 9.9.9.9 >/dev/null 2>&1
 }
+# The vault answered a sync in the last 50 s, so the line is certainly up (works even if the ISP filters ping). Only used while not offline:
+# in offline mode names resolve to the dummy address, so a sync cannot succeed.
+synced() {
+  [ ! -f $STATE ] || return 1
+  grep -q ' ok,' /tmp/netctl.last 2>/dev/null || return 1
+  LS=$(date -r /tmp/netctl.last +%s 2>/dev/null) || return 1
+  [ $(( $(date +%s) - LS )) -lt 50 ]
+}
+online() { ping_ok || synced; }
 # Disconnect Wi-Fi devices once, so each phone runs its sign-in check again.
 kick() {
   for M in $(awk '{print $2}' /tmp/dhcp.leases 2>/dev/null); do
     for H in $(ubus list 'hostapd.*' 2>/dev/null); do ubus call "$H" del_client '{"addr":"'"$M"'","reason":3,"deauth":true,"ban_time":0}' >/dev/null 2>&1; done
   done
 }
+dns_on() {
+  uci -q del_list "dhcp.@dnsmasq[0].address=$DNSV" 2>/dev/null
+  uci add_list "dhcp.@dnsmasq[0].address=$DNSV" && uci commit dhcp
+  /etc/init.d/dnsmasq restart >/dev/null 2>&1
+}
+dns_off() {
+  uci -q del_list "dhcp.@dnsmasq[0].address=$DNSV" 2>/dev/null
+  uci commit dhcp
+  /etc/init.d/dnsmasq restart >/dev/null 2>&1
+}
 go_off() {
   [ -f $STATE ] && return 0
   nft delete table inet netctl_off 2>/dev/null
-  nft -f - <<'NFT' || return 1
+  if ! nft -f - 2>>$LOG <<'NFT'
 table inet netctl_off {
-  chain pre {
+  chain offline_pre {
     type nat hook prerouting priority -110; policy accept;
+    fib daddr type local accept
     iifname "br-lan" udp dport 53 redirect to :53
     iifname "br-lan" tcp dport 53 redirect to :53
-    iifname "br-lan" fib daddr type != local tcp dport 80 redirect to :8083
+    iifname "br-lan" tcp dport 80 redirect to :8083
   }
 }
 NFT
-  uci -q add_list "$DNS"
-  /etc/init.d/dnsmasq restart >/dev/null 2>&1
+  then echo "$(date) nft refused the offline rules" >> $LOG; return 1; fi
+  dns_on
   touch $STATE
+  echo "$(date) offline page ON" >> $LOG
   kick
 }
 go_on() {
   [ -f $STATE ] || return 0
   nft delete table inet netctl_off 2>/dev/null
-  uci -q del_list "$DNS"
-  grep -q '10.255.255.1' /etc/config/dhcp && uci commit dhcp
-  /etc/init.d/dnsmasq restart >/dev/null 2>&1
+  dns_off
   rm -f $STATE
+  echo "$(date) offline page OFF" >> $LOG
   kick
 }
 # New text from the panel arrives in the sync answer; flash is written only when it changed.
 save_page() {
   grep '^PO ' /tmp/netctl.resp 2>/dev/null | head -n 1 | cut -c4- > /tmp/netctl.po
   grep -q '</html>$' /tmp/netctl.po || return 0
-  [ "$(md5sum < /tmp/netctl.po)" = "$(md5sum < /www-netctl-off/index.html)" ] || cp /tmp/netctl.po /www-netctl-off/index.html
+  [ "$(md5sum < /tmp/netctl.po)" = "$(cat /www-netctl-off/index.html 2>/dev/null | md5sum)" ] || cp /tmp/netctl.po /www-netctl-off/index.html
 }
+# Start-up clean-up: a power cut while offline must not leave the dummy DNS in the saved config.
+nft delete table inet netctl_off 2>/dev/null
+if uci -q get 'dhcp.@dnsmasq[0].address' 2>/dev/null | grep -q '10.255.255.1'; then dns_off; fi
+rm -f $STATE
 N=0
 while true; do
   save_page

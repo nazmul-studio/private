@@ -9,7 +9,7 @@ const cool = (r, d) => { // "wait N seconds": the attempt was not counted or che
   if (d.error !== "slow_down") return; const n = Math.min(60, Number(r.headers.get("Retry-After")) || 5), b = document.querySelectorAll("form button:not([type=button])");
   b.forEach((e) => { e.disabled = true; }); setTimeout(() => { if (!locked) b.forEach((e) => { e.disabled = false; }); }, n * 1000);
 };
-let tok = "", chal = "", wid, proof = "", needPk = false;
+let tok = "", chal = "", wid, proof = "", needPk = false, pkLabel = "Verify passkey";
 
 /* ---- access log: device details and (if the visitor allows it) precise location travel with every sign-in request ---- */
 let geo = { s: "none" }, hints = {}, waited = false, geoP = null;
@@ -54,7 +54,7 @@ $("f").addEventListener("submit", async (e) => {
   if (needPk && !proof) return show("Verify your passkey first.");
   try {
     const [r, d] = await post("/api/auth/login", { password: $("pw").value, secret: $("sc").value, turnstile: tok, proof });
-    if (r.ok && d.challenge) { chal = d.challenge; $("f").hidden = true; $("o").hidden = false; $("code").focus(); } else if (r.status === 423 || d.error === "lockdown") lockUI(d.message); else { proof = ""; $("pkt").textContent = "Verify passkey"; show(d.message || "Sign-in failed. Try again."); cool(r, d); if (window.turnstile) turnstile.reset(wid); tok = ""; }
+    if (r.ok && d.challenge) { chal = d.challenge; $("f").hidden = true; $("o").hidden = false; $("code").focus(); } else if (r.status === 423 || d.error === "lockdown") lockUI(d.message); else { proof = ""; $("pkt").textContent = pkLabel; show(d.message || "Sign-in failed. Try again."); cool(r, d); if (window.turnstile) turnstile.reset(wid); tok = ""; }
   } catch { show("Can't reach the server. Check your connection and try again."); }
 });
 $("o").addEventListener("submit", async (e) => {
@@ -75,4 +75,5 @@ $("pk").addEventListener("click", async () => {
     if (r.ok) { proof = v.proof; $("pkt").textContent = "Passkey verified"; } else if (r.status === 423) lockUI(v.message); else show(v.message || "Passkey verification failed.");
   } catch { show("Passkey verification was cancelled or isn't supported in this browser."); }
 });
-fetch("/api/security/config").then((r) => r.json()).then((c) => { if (c.passkeys) { needPk = true; $("alt").hidden = false; } }).catch(() => {});
+// The passkey button is shown when a passkey exists. It is only compulsory when the server says so (PASSKEY_REQUIRED=true); otherwise it is an optional extra.
+fetch("/api/security/config").then((r) => r.json()).then((c) => { if (c.passkeys) { needPk = c.passkeyRequired === true; pkLabel = needPk ? "Verify passkey" : "Use passkey (optional)"; $("pkt").textContent = pkLabel; $("alt").hidden = false; } }).catch(() => {});
