@@ -1,15 +1,22 @@
 /**
- * NETWORK CONTROL: customers, monthly cash billing and router blocking (Xiaomi 4C on OpenWrt).
- * The router pulls the blocked list from /api/net/router/sync every minute, so changes here reach it within about a minute.
+ * NETWORK CONTROL: customers, monthly cash billing, speed limits and router blocking (Xiaomi 4C on OpenWrt).
+ * The router pulls the blocked list from /api/net/router/sync three times a minute, so changes here reach it within about 20 seconds.
+ * A customer follows the monthly billing rule, or has an EXACT net-off moment (stored as a negative extend_until) that can be set when adding
+ * and changed any time with "Set time". Download / Upload Mbps limits are real per-device limits on the router (nftables).
  * Every dynamic value is HTML-escaped; no inline styles or handlers (the site CSP forbids them).
  */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ym = (s) => { if (!s) return '-'; const [y, m] = s.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
 const addM = (s, n) => { const [y, m] = s.split('-').map(Number); const t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; };
+// Same moment n calendar months later in Bangladesh time (31 Jan + 1 month = 28/29 Feb).
+const addMs = (ms, n) => { const d = new Date(ms + 6 * 3600e3), day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); d.setUTCDate(Math.min(day, last)); return d.getTime() - 6 * 3600e3; };
 const ago = (ms) => { if (!ms) return 'never'; const s = Math.round((Date.now() - ms) / 1000); if (s < 90) return 'just now'; if (s < 3600) return `${Math.round(s / 60)} min ago`; if (s < 86400) return `${Math.round(s / 3600)} h ago`; return `${Math.round(s / 86400)} days ago`; };
-// "9 Jan 2027, 11:59 PM" in Bangladesh time (the panel can be opened from anywhere). off_at is the first minute without internet.
+// "9 Jan 2027, 11:59 PM" in Bangladesh time (the panel can be opened from anywhere). off_at is the first moment without internet.
 const dt = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+// An exact net-off moment is stored as a negative extend_until. Monthly customers show the last minute (off_at - 1 min), exact ones the moment itself.
+const fixed = (x) => Number(x.extend_until) < 0;
+const untilMs = (x) => (fixed(x) ? x.off_at : x.off_at - 60e3);
 const left = (ms) => { const s = (ms - Date.now()) / 1000; if (s <= 0) return 'now'; if (s < 3600) return `in ${Math.ceil(s / 60)} min`; if (s < 86400) return `in ${Math.round(s / 3600)} h`; const d = Math.round(s / 86400); return `in ${d} day${d > 1 ? 's' : ''}`; };
 const SOON = 3 * 86400e3;
 // datetime-local value in Dhaka time, and back.
@@ -17,10 +24,11 @@ const toLocal = (ms) => new Date(ms + 6 * 3600e3).toISOString().slice(0, 16);
 const fromLocal = (v) => Date.parse(v + ':00+06:00');
 const ST = { active: 'Active', expired: 'Expired', blocked: 'Blocked', disabled: 'Disabled' };
 const ERR = { mac_taken: 'This MAC already belongs to another customer', invalid: 'Invalid data', rate_limited: 'Too many requests, try again shortly', limit: 'Maximum 500 customers', not_found: 'Not found' };
-const FIELD = { until: 'Date and time', days: 'Days', name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info', new_title: 'New-user page title', new_message: 'New-user page message', contact: 'Contact number' };
+const FIELD = { until: 'Date and time', at: 'Date and time', add: 'Time change', speed: 'Speed (0 to 1000 Mbps)', expire_at: 'Net on until', days: 'Days', name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info', new_title: 'New-user page title', new_message: 'New-user page message', contact: 'Contact number' };
+const mbps = (n) => (Number(n) > 0 ? `${Number(n)} Mbps` : 'no limit');
 
 class NetworkControl {
-  constructor(host) { this.host = host; this.csrf = ''; this.d = null; this.tab = 'customers'; this.q = ''; this.filter = 'all'; this.modal = null; this.key = null; }
+  constructor(host) { this.host = host; this.csrf = ''; this.d = null; this.speeds = new Map(); this.tab = 'customers'; this.q = ''; this.filter = 'all'; this.modal = null; this.key = null; }
   async api(path, method = 'GET', body) {
     const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF': this.csrf }, body: body === undefined ? undefined : JSON.stringify(body) });
     if (r.status === 401 || r.status === 423) { location.href = '/'; throw new Error('auth'); }
@@ -28,7 +36,7 @@ class NetworkControl {
     if (!r.ok) { const e = new Error(j.error || 'error'); e.j = j; throw e; }
     return j;
   }
-  toast(msg, err = false) { document.querySelector('.nc-toast')?.remove(); const t = document.createElement('div'); t.className = 'nc-toast' + (err ? ' err' : ''); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); }
+  toast(msg, err = false) { document.querySelector('.nc-toast')?.remove(); const t = document.createElement('div'); t.className = 'nc-toast' + (err ? ' err' : ''); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2800); }
   fail(e) { const j = e.j || {}; this.toast(j.error === 'invalid' ? `${FIELD[j.field] || j.field} is invalid` : j.error === 'mac_taken' ? `${ERR.mac_taken}: ${j.mac}` : ERR[j.error] || 'Something went wrong, please try again', true); }
   async init() {
     if (!this.bound) { this.host.addEventListener('click', (e) => this.onClick(e)); this.host.addEventListener('input', (e) => this.onInput(e)); this.bound = true; }
@@ -39,6 +47,7 @@ class NetworkControl {
   async load() {
     try { this.d = await this.api('/api/net/state'); }
     catch (e) { this.host.innerHTML = `<div class="nc nc-card nc-empty">Network Control could not load. Check that the database migration (0011_network.sql) has run.</div>`; return; }
+    try { this.speeds = new Map(((await this.api('/api/net/limits')).speeds || []).map((s) => [s.customer_id, s])); } catch { this.speeds = new Map(); } // speeds are optional: the panel still works without them
     this.render();
   }
   counts() { const c = { active: 0, expired: 0, blocked: 0 }; for (const x of this.d.customers) c[x.status === 'active' ? 'active' : x.status === 'expired' ? 'expired' : 'blocked']++; return c; }
@@ -48,7 +57,7 @@ class NetworkControl {
     const tabs = [['customers', 'Customers'], ['devices', 'Devices'], ['payments', 'Payments'], ['router', 'Router'], ['settings', 'Settings']];
     this.host.innerHTML = `<div class="nc">
       <div class="nc-card nc-head"><div><h2 class="nc-title">Network Control</h2>
-        <div class="nc-sub">Router: ${r ? (online ? '🟢 Connected' : '🔴 Offline') + ` · last sync ${esc(ago(r.last_sync))}` : 'not set up yet'} · unpaid customers are blocked automatically on day ${esc(d.settings.due_day)} of each month</div></div>
+        <div class="nc-sub">Router: ${r ? (online ? '🟢 Connected' : '🔴 Offline') + ` · last sync ${esc(ago(r.last_sync))}` : 'not set up yet'} · unpaid customers are blocked automatically on day ${esc(d.settings.due_day)} of each month · block, speed and time changes reach the router within about 20 seconds</div></div>
         <button class="nc-btn pri" data-act="add">+ New customer</button></div>
       <div class="nc-stats">
         <div class="nc-stat"><b>${c.active}</b>Active</div><div class="nc-stat"><b>${c.expired}</b>Expired</div>
@@ -66,33 +75,50 @@ class NetworkControl {
       ${flt.map(([k, l]) => `<button class="nc-tab ${this.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div>
       ${list.length ? list.map((x) => this.custCard(x)).join('') : `<div class="nc-card nc-empty">${this.d.customers.length ? 'No matches' : 'No customers yet. Tap "+ New customer".'}</div>`}</div>`;
   }
+  speedLine(x) { const s = this.speeds.get(x.id); return s && (s.down > 0 || s.up > 0) ? `<div class="nc-sub">⚡ Download ${esc(mbps(s.down))} · Upload ${esc(mbps(s.up))}</div>` : ''; }
   custCard(x) {
-    const due = x.behind > 0 ? ` · ${x.behind} month(s) due (৳${x.behind * x.fee})` : '';
+    const due = x.behind > 0 && x.fee && !fixed(x) ? ` · ${x.behind} month(s) due (৳${x.behind * x.fee})` : '';
     return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
-      <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}${x.fee ? `৳${esc(x.fee)}/month` : 'Free (never expires)'}</div>
-      ${x.fee ? `<div class="nc-sub">Paid through ${esc(ym(x.paid_through))}${esc(due)}</div>` : ''}
-      ${this.offLine(x)}
-      <div>${x.devices.length ? x.devices.map((v) => `<div class="nc-mac">${esc(v.mac)}${v.label ? ' · ' + esc(v.label) : ''}</div>`).join('') : '<div class="nc-sub">⚠️ No devices, so blocking will not work</div>'}</div>
-      <div class="nc-row"><button class="nc-btn ok" data-act="pay" data-id="${x.id}">Mark paid</button>${x.fee ? `<button class="nc-btn" data-act="extend" data-id="${x.id}">Extend time</button>` : ''}<button class="nc-btn" data-act="edit" data-id="${x.id}">Edit</button>
+      <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}${x.fee ? `৳${esc(x.fee)}/month` : 'Free (fee 0)'}</div>
+      ${x.fee && !fixed(x) ? `<div class="nc-sub">Paid through ${esc(ym(x.paid_through))}${esc(due)}</div>` : ''}
+      ${this.speedLine(x)}${this.offLine(x)}
+      <div>${x.devices.length ? x.devices.map((v) => `<div class="nc-mac">${esc(v.mac)}${v.label ? ' · ' + esc(v.label) : ''}</div>`).join('') : '<div class="nc-sub">⚠️ No devices, so blocking and speed limits will not work</div>'}</div>
+      <div class="nc-row">${x.fee > 0 ? `<button class="nc-btn ok" data-act="pay" data-id="${x.id}">Mark paid</button>` : ''}<button class="nc-btn" data-act="expiry" data-id="${x.id}">Set time</button>${x.fee > 0 && !fixed(x) ? `<button class="nc-btn" data-act="extend" data-id="${x.id}">Extend time</button>` : ''}<button class="nc-btn" data-act="edit" data-id="${x.id}">Edit</button>
       <button class="nc-btn ${x.manual_block ? '' : 'bad'}" data-act="block" data-id="${x.id}">${x.manual_block ? 'Unblock' : 'Block'}</button></div></div>`;
   }
   // When the internet stops (or stopped) for this customer.
   offLine(x) {
     if (!x.off_at) return x.fee ? '' : '<div class="nc-sub">🟢 Net never turns off (free)</div>';
-    if (x.status === 'expired') return `<div class="nc-sub">🔴 Net off since ${esc(dt(x.off_at))}</div>`;
-    if (x.status !== 'active') return `<div class="nc-sub">Net would run until ${esc(dt(x.off_at - 60e3))}</div>`;
+    const fx = fixed(x) ? ' · exact time' : '';
+    if (x.status === 'expired') return `<div class="nc-sub">🔴 Net off since ${esc(dt(x.off_at))}${fx}</div>`;
+    if (x.status !== 'active') return `<div class="nc-sub">Net would run until ${esc(dt(untilMs(x)))}${fx}</div>`;
     const warn = x.off_at - Date.now() < SOON ? '🟠' : '🟢';
-    return `<div class="nc-sub">${warn} Net on until <b>${esc(dt(x.off_at - 60e3))}</b> (off ${esc(left(x.off_at))})${x.extended ? ' · extra time given' : ''}</div>`;
+    return `<div class="nc-sub">${warn} Net on until <b>${esc(dt(untilMs(x)))}</b> (off ${esc(left(x.off_at))})${x.extended ? ' · extra time given' : ''}${fx}</div>`;
+  }
+  // Exact net-off moment: add or reduce time, set an exact date, or go back to the monthly rule.
+  openExpiry(x) {
+    const base = x.off_at ? untilMs(x) : Date.now() + 86400e3;
+    const now = !x.off_at ? 'This customer has no end time (free, never expires). Set one to make it a trial.' : x.status === 'expired' ? `Net is off since ${dt(x.off_at)}.` : `Net is on until ${dt(untilMs(x))}.`;
+    const steps = [[60, '1 hour'], [1440, '1 day'], [10080, '7 days'], [43200, '30 days']];
+    this.showModal(`<div class="nc-name">Net time: ${esc(x.name)}</div>
+      <div class="nc-sub">${esc(now)}${fixed(x) ? ' This is an exact time.' : ' It follows the monthly billing rule.'} A change reaches the router within about 20 seconds.</div>
+      <div class="nc-lbl">Add time</div>
+      <div class="nc-row">${steps.map(([m, l]) => `<button class="nc-btn" data-act="exp-add" data-id="${x.id}" data-min="${m}">+${l}</button>`).join('')}</div>
+      <div class="nc-lbl">Reduce time</div>
+      <div class="nc-row">${steps.map(([m, l]) => `<button class="nc-btn bad" data-act="exp-add" data-id="${x.id}" data-min="${-m}">-${l}</button>`).join('')}</div>
+      <label class="nc-lbl">Or set the exact moment the net turns off (Bangladesh time)<input class="nc-in" type="datetime-local" name="at" value="${esc(toLocal(base))}"></label>
+      <div class="nc-row"><button class="nc-btn pri nc-grow" data-act="exp-at" data-id="${x.id}">Save time</button><button class="nc-btn" data-act="close">Cancel</button></div>
+      ${fixed(x) ? `<div class="nc-row"><button class="nc-btn" data-act="exp-clear" data-id="${x.id}">Back to monthly billing</button></div>` : ''}`);
   }
   openExtend(x) {
     const base = Math.max(x.off_at || Date.now(), Date.now());
     this.showModal(`<div class="nc-name">Extend time: ${esc(x.name)}</div>
-      <div class="nc-sub">${x.status === 'expired' ? `Net is off since ${esc(dt(x.off_at))}.` : `Net is on until ${esc(dt(x.off_at - 60e3))}.`} Extra time keeps the net on without a payment; the bill stays due.</div>
+      <div class="nc-sub">${x.status === 'expired' ? `Net is off since ${esc(dt(x.off_at))}.` : `Net is on until ${esc(dt(untilMs(x)))}.`} Extra time keeps the net on without a payment; the bill stays due.</div>
       <div class="nc-lbl">Add days</div>
       <div class="nc-row">${[1, 3, 7, 15, 30].map((d) => `<button class="nc-btn" data-act="ext-days" data-id="${x.id}" data-days="${d}">+${d} day${d > 1 ? 's' : ''}</button>`).join('')}</div>
       <label class="nc-lbl">Or keep the net on until (Bangladesh time)<input class="nc-in" type="datetime-local" name="until" value="${esc(toLocal(base + 86400e3))}"></label>
       <div class="nc-row"><button class="nc-btn pri nc-grow" data-act="ext-until" data-id="${x.id}">Save date</button><button class="nc-btn" data-act="close">Cancel</button></div>
-      ${x.extend_until ? `<div class="nc-row"><button class="nc-btn bad" data-act="ext-clear" data-id="${x.id}">Remove extra time</button></div>` : ''}`);
+      ${Number(x.extend_until) > 0 ? `<div class="nc-row"><button class="nc-btn bad" data-act="ext-clear" data-id="${x.id}">Remove extra time</button></div>` : ''}`);
   }
   vDevices() {
     const s = this.d.seen;
@@ -144,12 +170,16 @@ class NetworkControl {
       <label class="nc-lbl">Title<input class="nc-in" name="new_title" maxlength="80" value="${esc(s.new_title)}"></label>
       <label class="nc-lbl">Message<textarea class="nc-in" name="new_message" maxlength="400">${esc(s.new_message)}</textarea></label></div>
       <div class="nc-card nc-item"><div class="nc-row"><button class="nc-btn pri" data-act="save-settings">Save</button></div>
-      <div class="nc-sub">The due day and "Block unknown devices" apply within a minute. After changing any page text or the contact number, reboot the router (or run the install command again) so it gets the new pages.</div></div></div>`;
+      <div class="nc-sub">The due day and "Block unknown devices" apply within about 20 seconds. After changing any page text or the contact number, reboot the router (or run the install command again) so it gets the new pages.</div></div>
+      <div class="nc-card nc-item"><div class="nc-name">Offline page</div>
+      <div class="nc-sub">Shown on phones only while the router itself has no internet (the sign-in-to-network page). Its text is edited on its own page and reaches the router within about 30 seconds.</div>
+      <div class="nc-row"><a class="nc-btn" href="/offline-edit.html">Edit offline page</a></div></div></div>`;
   }
   cust(id) { return this.d.customers.find((x) => x.id === Number(id)); }
   openForm(x, preset = {}) {
     const n = this.d.now, devs = x ? x.devices : preset.mac ? [{ mac: preset.mac, label: preset.host || '' }] : [{ mac: '', label: '' }];
     const months = []; for (let i = -3; i <= 3; i++) months.push(addM(n.ym, i)); const pt = x ? x.paid_through : n.ym; if (!months.includes(pt)) months.unshift(pt);
+    const sp = (x && this.speeds.get(x.id)) || { down: 0, up: 0 };
     const seenOpts = this.d.seen.filter((v) => !v.owner || (x && x.devices.some((d) => d.mac === v.mac))).map((v) => `<option value="${esc(v.mac)}|${esc(v.host)}">${esc(v.host || 'Unnamed')} · ${esc(v.mac)}</option>`).join('');
     this.showModal(`<div class="nc-name">${x ? 'Edit customer' : 'New customer'}</div>
       <label class="nc-lbl">Name<input class="nc-in" name="name" maxlength="80" value="${esc(x?.name || preset.host || '')}"></label>
@@ -157,6 +187,11 @@ class NetworkControl {
       <label class="nc-lbl">Monthly fee (৳, 0 = free)<input class="nc-in" name="fee" type="number" min="0" value="${esc(x?.fee ?? 500)}"></label></div>
       <div class="nc-grid2"><label class="nc-lbl">Package<input class="nc-in" name="package" maxlength="40" value="${esc(x?.package || '')}" placeholder="e.g. 10 Mbps"></label>
       <label class="nc-lbl">Paid through month<select class="nc-in" name="paid_through">${months.map((m) => `<option value="${m}" ${m === pt ? 'selected' : ''}>${esc(ym(m))}</option>`).join('')}</select></label></div>
+      <div class="nc-lbl">Speed per device (0 = no limit)</div>
+      <div class="nc-grid2"><label class="nc-lbl">Download Mbps<input class="nc-in" name="down" type="number" min="0" max="1000" step="0.1" inputmode="decimal" value="${esc(sp.down || 0)}"></label>
+      <label class="nc-lbl">Upload Mbps<input class="nc-in" name="up" type="number" min="0" max="1000" step="0.1" inputmode="decimal" value="${esc(sp.up || 0)}"></label></div>
+      <label class="nc-lbl">Net on until (optional, Bangladesh time). Leave empty to follow the monthly billing rule<input class="nc-in" type="datetime-local" name="expire_at" value="${esc(x && fixed(x) ? toLocal(-x.extend_until) : '')}"></label>
+      <select class="nc-in" data-pick-exp><option value="">Quick: set the end time from now…</option><option value="60">After 1 hour</option><option value="1440">After 1 day</option><option value="10080">After 7 days</option><option value="43200">After 30 days</option><option value="m1">After 1 month</option></select>
       <div class="nc-lbl">Devices (MAC address)</div><div id="nc-devs">${devs.map((d) => this.devRow(d)).join('')}</div>
       <div class="nc-row"><button class="nc-btn" data-act="dev-add">+ Device</button>${seenOpts ? `<select class="nc-in nc-grow" data-pick-seen><option value="">Pick from devices seen on router…</option>${seenOpts}</select>` : ''}</div>
       <label class="nc-lbl">Note<input class="nc-in" name="note" maxlength="200" value="${esc(x?.note || '')}"></label>
@@ -168,7 +203,7 @@ class NetworkControl {
   devRow(d) { return `<div class="nc-row" data-dev><input class="nc-in nc-grow" data-mac placeholder="AA:BB:CC:DD:EE:FF" value="${esc(d.mac)}" autocapitalize="characters"><input class="nc-in nc-grow" data-label placeholder="e.g. phone" maxlength="40" value="${esc(d.label || '')}"><button class="nc-btn bad" data-act="dev-rm">✕</button></div>`; }
   openPay(x) {
     this.showModal(`<div class="nc-name">Mark paid: ${esc(x.name)}</div>
-      <div class="nc-sub">Currently paid through ${esc(ym(x.paid_through))}${x.behind ? ` · ${x.behind} month(s) due` : ''}</div>
+      <div class="nc-sub">Currently paid through ${esc(ym(x.paid_through))}${x.behind ? ` · ${x.behind} month(s) due` : ''}${fixed(x) ? '. This customer has an exact end time: paying removes it and returns to monthly billing.' : ''}</div>
       <div class="nc-grid2"><label class="nc-lbl">Months<select class="nc-in" name="months">${[1, 2, 3, 4, 5, 6, 12].map((m) => `<option value="${m}" ${m === Math.max(1, Math.min(x.behind, 12)) ? 'selected' : ''}>${m} month${m > 1 ? 's' : ''}</option>`).join('')}</select></label>
       <label class="nc-lbl">Amount (৳)<input class="nc-in" name="amount" type="number" min="0" value="${esc(x.fee * Math.max(1, Math.min(x.behind, 12)))}"></label></div>
       <div class="nc-sub" id="nc-pay-to"></div>
@@ -176,8 +211,11 @@ class NetworkControl {
       <div class="nc-row"><button class="nc-btn ok nc-grow" data-act="pay-save" data-id="${x.id}">Confirm</button><button class="nc-btn" data-act="close">Cancel</button></div>`);
     this.paying = x; this.payPreview();
   }
-  payPreview() { const el = this.modal?.querySelector('#nc-pay-to'); if (!el || !this.paying) return; const m = Number(this.modal.querySelector('[name=months]').value); const to = addM(this.paying.paid_through, m), [y, mo] = addM(to, 1).split('-'), off = Date.parse(`${y}-${mo}-${String(this.d.settings.due_day).padStart(2, '0')}T00:00:00+06:00`);
-    el.textContent = `After this payment: paid through ${ym(to)}, net on until ${dt(Math.max(off, this.paying.extend_until || 0) - 60e3)}`; }
+  payPreview() {
+    const el = this.modal?.querySelector('#nc-pay-to'); if (!el || !this.paying) return; const m = Number(this.modal.querySelector('[name=months]').value);
+    const to = addM(this.paying.paid_through, m), [y, mo] = addM(to, 1).split('-'), off = Date.parse(`${y}-${mo}-${String(this.d.settings.due_day).padStart(2, '0')}T00:00:00+06:00`);
+    el.textContent = `After this payment: paid through ${ym(to)}, net on until ${dt(Math.max(off, Number(this.paying.extend_until) > 0 ? this.paying.extend_until : 0) - 60e3)}`;
+  }
   showModal(html) {
     this.closeModal(); const m = document.createElement('div'); m.className = 'nc-modal'; m.innerHTML = `<div class="nc-sheet">${html}</div>`;
     m.addEventListener('click', (e) => { if (e.target === m) this.closeModal(); else this.onClick(e); });
@@ -188,6 +226,10 @@ class NetworkControl {
   val(n) { const el = this.modal.querySelector(`[name=${n}]`); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; }
   onChange(e) {
     if (e.target.matches('[name=months]')) { const x = this.paying; if (x) this.modal.querySelector('[name=amount]').value = x.fee * Number(e.target.value); this.payPreview(); }
+    if (e.target.matches('[data-pick-exp]') && e.target.value) { // quick end time counted from now
+      const v = e.target.value, at = v === 'm1' ? addMs(Date.now(), 1) : Date.now() + Number(v) * 60e3;
+      this.modal.querySelector('[name=expire_at]').value = toLocal(at); e.target.value = '';
+    }
     if (e.target.matches('[data-pick-seen]') && e.target.value) {
       const [mac, host] = e.target.value.split('|'), box = this.modal.querySelector('#nc-devs');
       if ([...box.querySelectorAll('[data-mac]')].some((i) => i.value.toLowerCase() === mac)) { e.target.value = ''; return; }
@@ -207,6 +249,17 @@ class NetworkControl {
       else if (a === 'edit') this.openForm(this.cust(id));
       else if (a === 'pay') this.openPay(this.cust(id));
       else if (a === 'extend') this.openExtend(this.cust(id));
+      else if (a === 'expiry') this.openExpiry(this.cust(id));
+      else if (a === 'exp-add' || a === 'exp-at' || a === 'exp-clear') {
+        const x = this.cust(id), now = Date.now(); let b, at;
+        if (a === 'exp-add') { const mins = Number(t.dataset.min), cur = x.off_at ?? now; b = { add: mins }; at = (mins > 0 ? Math.max(cur, now) : cur) + mins * 60e3; }
+        else if (a === 'exp-at') { if (!this.val('at')) { this.toast('Pick a date and time', true); return; } at = fromLocal(this.val('at')); b = { at }; }
+        else b = { clear: true };
+        if (at !== undefined && at <= now && !confirm('This time has already passed. The net turns off within about 20 seconds. Continue?')) return;
+        if (a === 'exp-clear' && !confirm('Go back to the monthly billing rule? The net then follows the paid months again.')) return;
+        t.disabled = true; let r; try { r = await this.api(`/api/net/limits/${id}/time`, 'POST', b); } finally { t.disabled = false; }
+        this.closeModal(); this.toast(a === 'exp-clear' ? 'Back to monthly billing' : `Net ${r.status === 'active' ? 'on until' : 'off since'} ${dt(r.off_at)}`); await this.load();
+      }
       else if (a === 'ext-days' || a === 'ext-until' || a === 'ext-clear') {
         const b = a === 'ext-days' ? { days: Number(t.dataset.days) } : a === 'ext-until' ? { until: fromLocal(this.val('until')) } : { clear: true };
         if (a === 'ext-clear' && !confirm('Remove the extra time? If the bill is unpaid, the net turns off within a minute.')) return;
@@ -218,15 +271,26 @@ class NetworkControl {
       else if (a === 'dev-rm') t.closest('[data-dev]').remove();
       else if (a === 'save') {
         const devices = [...this.modal.querySelectorAll('[data-dev]')].map((r) => ({ mac: r.querySelector('[data-mac]').value.trim(), label: r.querySelector('[data-label]').value.trim() })).filter((d) => d.mac);
-        const x = this.editing, b = { name: this.val('name'), phone: this.val('phone'), package: this.val('package'), fee: Number(this.val('fee') || 0), paid_through: this.val('paid_through'), note: this.val('note'), devices, enabled: x ? this.val('enabled') : true, manual_block: x ? !!x.manual_block : false };
-        t.disabled = true; try { if (x) await this.api(`/api/net/customers/${x.id}`, 'PUT', b); else await this.api('/api/net/customers', 'POST', b); } finally { t.disabled = false; }
-        this.closeModal(); this.toast('Saved. The router applies it within a minute.'); await this.load();
+        const x = this.editing, ev = this.val('expire_at'), down = Number(this.val('down') || 0), up = Number(this.val('up') || 0);
+        if (!(down >= 0 && down <= 1000 && up >= 0 && up <= 1000)) { this.toast('Speed must be between 0 and 1000 Mbps', true); return; }
+        const b = { name: this.val('name'), phone: this.val('phone'), package: this.val('package'), fee: Number(this.val('fee') || 0), paid_through: this.val('paid_through'), note: this.val('note'), devices, enabled: x ? this.val('enabled') : true, manual_block: x ? !!x.manual_block : false };
+        t.disabled = true;
+        try {
+          let cid;
+          if (x) { await this.api(`/api/net/customers/${x.id}`, 'PUT', b); cid = x.id; } else cid = (await this.api('/api/net/customers', 'POST', b)).id;
+          await this.api(`/api/net/limits/${cid}`, 'PUT', { down, up }); // speed: leaves the end time alone
+          // End time: empty = monthly rule. An unchanged field keeps the exact stored moment (the field only shows minutes).
+          const had = x && fixed(x);
+          if (!ev) { if (had) await this.api(`/api/net/limits/${cid}/time`, 'POST', { clear: true }); }
+          else if (!(had && ev === toLocal(-x.extend_until))) await this.api(`/api/net/limits/${cid}/time`, 'POST', { at: fromLocal(ev) });
+        } finally { t.disabled = false; }
+        this.closeModal(); this.toast('Saved. The router applies it within about 20 seconds.'); await this.load();
       } else if (a === 'pay-save') {
         t.disabled = true; try { const r = await this.api(`/api/net/customers/${id}/pay`, 'POST', { months: Number(this.val('months')), amount: this.val('amount') === '' ? undefined : Number(this.val('amount')), note: this.val('note') }); this.toast(`Payment saved: paid through ${ym(r.paid_through)}`); } finally { t.disabled = false; }
         this.closeModal(); await this.load();
       } else if (a === 'block') {
         const x = this.cust(id); if (!x.manual_block && !confirm(`Block ${x.name} now?`)) return;
-        await this.api(`/api/net/customers/${x.id}`, 'PUT', { ...x, manual_block: !x.manual_block, enabled: !!x.enabled }); this.toast(x.manual_block ? 'Unblocked' : 'Blocked'); await this.load();
+        await this.api(`/api/net/customers/${x.id}`, 'PUT', { ...x, manual_block: !x.manual_block, enabled: !!x.enabled }); this.toast(x.manual_block ? 'Unblocked. The router applies it within about 20 seconds.' : 'Blocked. The router applies it within about 20 seconds.'); await this.load();
       } else if (a === 'delete') {
         if (!confirm('Delete this customer? Payment records are kept.')) return;
         await this.api(`/api/net/customers/${id}`, 'DELETE'); this.closeModal(); this.toast('Deleted'); await this.load();
