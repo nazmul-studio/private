@@ -1,6 +1,6 @@
 // Per-device speed limit (nftables policing on the router) and exact end time. Both are edited in the Network Control panel
 // (customer form: Download / Upload Mbps and "Net on until"; card button "Set time"). The old page /limits.html still works.
-// Exact end time is stored as a NEGATIVE extend_until (see customerStatus in netpolicy.js); a payment that changes paid_through clears it.
+// Exact end time is stored as a NEGATIVE extend_until (see customerStatus in netpolicy.js); a recorded payment clears it.
 import { customerStatus } from "./netpolicy.js";
 import { shiftEnd, validEnd } from "./endtime.js";
 
@@ -8,14 +8,23 @@ import { shiftEnd, validEnd } from "./endtime.js";
 type Env = any;
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const table = (env: Env) => env.DB.prepare("CREATE TABLE IF NOT EXISTS net_speed (customer_id INTEGER PRIMARY KEY, down REAL NOT NULL, up REAL NOT NULL)").run();
-const trigger = (env: Env) => env.DB.prepare("CREATE TRIGGER IF NOT EXISTS net_pay_clears_end AFTER UPDATE OF paid_through ON net_customers WHEN NEW.paid_through <> OLD.paid_through AND NEW.extend_until < 0 BEGIN UPDATE net_customers SET extend_until=NULL WHERE id=NEW.id; END").run();
+// Tied to payments, not to paid_through: editing a customer's "Paid through" month must not silently drop the end time.
+// The older trigger (net_pay_clears_end, on paid_through) is removed.
+const trigger = (env: Env) => env.DB.batch([
+  env.DB.prepare("DROP TRIGGER IF EXISTS net_pay_clears_end"),
+  env.DB.prepare("CREATE TRIGGER IF NOT EXISTS net_payment_clears_end AFTER INSERT ON net_payments BEGIN UPDATE net_customers SET extend_until=NULL WHERE id=NEW.customer_id AND extend_until < 0; END"),
+]);
 const dueDay = async (env: Env) => ((await env.DB.prepare("SELECT due_day FROM net_settings WHERE id=1").first()) as { due_day: number } | null)?.due_day ?? 10;
 
 // Owner API, called only after gate().
 export async function handleLimits(req: Request, env: Env): Promise<Response> {
   const p = new URL(req.url).pathname, m = req.method;
   await table(env);
-  if (p === "/api/net/limits" && m === "GET") return json({ ok: true, speeds: (await env.DB.prepare("SELECT customer_id, down, up FROM net_speed").all()).results });
+  if (p === "/api/net/limits" && m === "GET") {
+    // The panel calls this on every load, so an older database gets the new trigger without a migration.
+    await trigger(env).catch((e: Error) => console.error("net_trigger_failed", e.message));
+    return json({ ok: true, speeds: (await env.DB.prepare("SELECT customer_id, down, up FROM net_speed").all()).results });
+  }
   const body = async () => ((await req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
 
   // Exact end time: { at: ms } sets it, { add: minutes } moves it (+ or -), { clear: true } goes back to the monthly billing rule.
