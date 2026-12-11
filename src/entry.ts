@@ -4,7 +4,8 @@
 //  - /api/net/router/* is called by the OpenWrt router with its own router key (no session); /api/net/* (Network Control) needs gate() like the rest
 //  - /api/cards/* (Card Vault), /api/dns/* (NextDNS) and /api/private-ai/* (Private AI, Qwen) are handled by cards.ts / nextdns.ts / qwenchat.js,
 //    but only after gate() confirmed a valid session (idle/absolute expiry, lockdown, maintenance hold) and, for every non-GET request, the Origin and the CSRF token
-//  - the passkey step at sign-in is switched off while PASSKEY_REQUIRED is false (owner's choice)
+//  - the passkey step at sign-in is OPTIONAL: password + secret code (then the emailed code) are enough, and a visitor who has a passkey can still use it.
+//    Set the Worker variable PASSKEY_REQUIRED to "true" to make a registered passkey mandatory again.
 import worker from "./index";
 import { classify, record, list } from "./accesslog";
 import { handleCards, cardsCleanup } from "./cards";
@@ -13,21 +14,27 @@ import { handleNet, handleNetRouter } from "./netcontrol";
 import { handleOffline, withOffline } from "./netoffline";
 import { handleLimits, withSpeed } from "./netspeed";
 import { handleQwenChat } from "./qwenchat.js";
-import { sha256, same, rand } from "./crypto";
+import { sha256, same, rand, hmacHex } from "./crypto";
+import { proofNeeded, passkeyRequired } from "./passkeypolicy.js";
 export { SecurityState } from "./security";
 
 type Env = Parameters<typeof worker.fetch>[1];
 const JSON_H = { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const deny = (error: string, status: number) => new Response(JSON.stringify({ error }), { status, headers: JSON_H });
+const isRequired = (env: Env) => passkeyRequired((env as unknown as Record<string, unknown>).PASSKEY_REQUIRED);
 
-// Sign-in with password + secret code (then the emailed code), without a passkey. Set to true to require registered passkeys again.
-const PASSKEY_REQUIRED: boolean = false;
-
-// index.ts asks for a single-use "proof" from the passkey step when a passkey is registered. While the step is off, issue that proof here.
-// Everything else in index.ts still applies: origin, rate limit, Turnstile, password, secret code, lockdown and the emailed code.
+// index.ts asks for a single-use "proof" from the passkey step when a passkey is registered. If the passkey is optional and the visitor skipped it,
+// issue that proof here. Everything else in index.ts still applies: origin, rate limit, Turnstile, password, secret code, lockdown and the emailed code.
+// Cheap checks come first, and at most 10 proofs a minute are issued per visitor, so the sign-in form cannot be used to fill the database.
 async function withoutPasskey(req: Request, env: Env): Promise<Request> {
   const b = (await req.clone().json().catch(() => null)) as Record<string, unknown> | null;
-  if (!b || !b.turnstile) return req;
+  if (!b || !b.turnstile || (typeof b.proof === "string" && b.proof)) return req;
+  const n = ((await env.DB.prepare("SELECT COUNT(*) n FROM auth_factors WHERE kind='passkey'").first()) as { n: number } | null)?.n ?? 0;
+  if (!proofNeeded({ required: false, hasPasskey: n > 0, body: b })) return req;
+  const e = env as unknown as Record<string, string | undefined>;
+  const ip = (await hmacHex(e.AUDIT_SALT || e.SETUP_TOKEN || "private-vault", req.headers.get("CF-Connecting-IP") ?? "")).slice(0, 16);
+  const ok = ((await (await env.SECURITY.get(env.SECURITY.idFromName(`rl:proof:${ip}`)).fetch("https://do/hit?limit=10&win=60000", { method: "POST" })).json()) as { ok: boolean }).ok;
+  if (!ok) return req; // too many: index.ts answers as it would without the optional step
   const proof = rand(16);
   await env.DB.prepare("INSERT INTO webauthn_challenges(id,challenge,purpose,expires_at) VALUES(?,'','proof',?)").bind(proof, Date.now() + 60e3).run();
   const headers = new Headers(req.headers);
@@ -92,15 +99,13 @@ export default {
       catch { console.error("private_ai_error"); return deny("server_error", 500); } // never log or echo details: they could contain message text
     }
     let fwd = req;
-    if (!PASSKEY_REQUIRED) {
-      // The sign-in page skips its passkey step on these two answers.
-      if (p === "/api/auth/passkey/options" && m === "POST") return new Response(JSON.stringify({ required: false }), { headers: JSON_H });
-      if (p === "/api/security/config") {
-        const c = await worker.fetch(req, env, ctx), h = new Headers(c.headers);
-        return new Response(JSON.stringify({ ...((await c.json()) as object), passkeys: false }), { status: c.status, headers: h });
-      }
-      if (p === "/api/auth/login" && m === "POST" && req.headers.get("Origin") === url.origin) fwd = await withoutPasskey(req, env);
+    if (p === "/api/security/config") { // the sign-in page learns here whether the passkey step is mandatory
+      const c = await worker.fetch(req, env, ctx), d = await c.clone().json().catch(() => null);
+      if (!d || typeof d !== "object") return c;
+      const h = new Headers(c.headers); h.delete("content-length");
+      return new Response(JSON.stringify({ ...(d as object), passkeyRequired: isRequired(env) }), { status: c.status, headers: h });
     }
+    if (p === "/api/auth/login" && m === "POST" && !isRequired(env) && req.headers.get("Origin") === url.origin) fwd = await withoutPasskey(req, env);
     const res = await worker.fetch(fwd, env, ctx);
     if (p.startsWith("/api/")) {
       const copy = res.status >= 400 && (res.headers.get("Content-Type") ?? "").includes("json") ? res.clone() : null; // cloned now, read later, so the visitor's response is never delayed
