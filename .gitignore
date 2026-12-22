@@ -4,6 +4,7 @@ dist/
 .wrangler/
 *.log
 npm-debug.log*
+public/_site/
 
 # secrets and local environment (never commit)
 .dev.vars
