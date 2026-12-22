@@ -56,23 +56,27 @@ async function state(env: Env) {
   };
 }
 
-async function projectFields(env: Env, b: Record<string, unknown>) {
+type Fields = { title: string; category: string; year: string; description: string; image_media_id: string | null; link_url: string; sort_order: number; published: number };
+
+async function projectFields(env: Env, b: Record<string, unknown>): Promise<{ error: string } | { error?: undefined; fields: Fields }> {
   const title = text(b.title, 160);
-  if (!title) return { error: "title_required" } as const;
+  if (!title) return { error: "title_required" };
   const url = link(b.link_url);
-  if (url === null) return { error: "bad_link" } as const;
+  if (url === null) return { error: "bad_link" };
   const imageId = text(b.image_media_id, 64);
-  if (imageId && !(await usableImage(env, imageId))) return { error: "bad_image" } as const;
+  if (imageId && !(await usableImage(env, imageId))) return { error: "bad_image" };
   return {
-    title,
-    category: text(b.category, 80),
-    year: text(b.year, 12),
-    description: text(b.description, 1000),
-    image_media_id: imageId || null,
-    link_url: url,
-    sort_order: Math.max(-9999, Math.min(9999, Math.trunc(Number(b.sort_order) || 0))),
-    published: flag(b.published),
-  } as const;
+    fields: {
+      title,
+      category: text(b.category, 80),
+      year: text(b.year, 12),
+      description: text(b.description, 1000),
+      image_media_id: imageId || null,
+      link_url: url,
+      sort_order: Math.max(-9999, Math.min(9999, Math.trunc(Number(b.sort_order) || 0))),
+      published: flag(b.published),
+    },
+  };
 }
 
 export async function handlePortfolio(req: Request, env: Env): Promise<Response> {
@@ -86,21 +90,22 @@ export async function handlePortfolio(req: Request, env: Env): Promise<Response>
 
   if (what === "projects") {
     if (m === "POST" && !id) {
-      const f = await projectFields(env, body);
-      if ("error" in f) return bad(f.error);
-      const pid = crypto.randomUUID();
+      const r = await projectFields(env, body);
+      if (r.error !== undefined) return bad(r.error);
+      const f = r.fields, pid = crypto.randomUUID();
       if (f.image_media_id) await makePublic(env, f.image_media_id);
       await env.DB.prepare("INSERT INTO portfolio_projects(id,title,category,year,description,image_media_id,link_url,sort_order,published,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
         .bind(pid, f.title, f.category, f.year, f.description, f.image_media_id, f.link_url, f.sort_order, f.published, Date.now()).run();
       return json({ id: pid });
     }
     if (m === "PUT" && ID.test(id)) {
-      const f = await projectFields(env, body);
-      if ("error" in f) return bad(f.error);
+      const r = await projectFields(env, body);
+      if (r.error !== undefined) return bad(r.error);
+      const f = r.fields;
       if (f.image_media_id) await makePublic(env, f.image_media_id);
-      const r = await env.DB.prepare("UPDATE portfolio_projects SET title=?,category=?,year=?,description=?,image_media_id=?,link_url=?,sort_order=?,published=? WHERE id=?")
+      const u = await env.DB.prepare("UPDATE portfolio_projects SET title=?,category=?,year=?,description=?,image_media_id=?,link_url=?,sort_order=?,published=? WHERE id=?")
         .bind(f.title, f.category, f.year, f.description, f.image_media_id, f.link_url, f.sort_order, f.published, id).run();
-      return r.meta.changes ? json({ ok: true }) : bad("not_found", 404);
+      return u.meta.changes ? json({ ok: true }) : bad("not_found", 404);
     }
     if (m === "DELETE" && ID.test(id)) {
       await env.DB.prepare("DELETE FROM portfolio_projects WHERE id=?").bind(id).run();
