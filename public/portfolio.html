@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="bn" class="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portfolio | private</title>
+<link rel="stylesheet" href="/assets/style.css"><link rel="stylesheet" href="/assets/theme.css"><link rel="stylesheet" href="/assets/net/net.css">
+</head>
+<body class="min-h-screen antialiased">
+<main class="max-w-xl mx-auto p-4"><div class="nc">
+
+<div class="nc-card nc-item">
+<div class="nc-name">পোর্টফোলিও</div>
+<div class="nc-sub">সাইট: itsnazmul.cv · লগইন ভল্টের লগইনই, আলাদা কোনো অ্যাডমিন লগইন নেই।</div>
+<div class="nc-row"><a class="nc-btn" href="/app.html">Back</a></div>
+</div>
+
+<div class="nc-card nc-item">
+<div class="nc-name" id="formTitle">নতুন প্রজেক্ট</div>
+<label class="nc-lbl">নাম<input class="nc-in" id="title" maxlength="160"></label>
+<label class="nc-lbl">ক্যাটাগরি<input class="nc-in" id="category" maxlength="80"></label>
+<label class="nc-lbl">সাল<input class="nc-in" id="year" maxlength="12"></label>
+<label class="nc-lbl">বিবরণ<textarea class="nc-in" id="description" rows="3" maxlength="1000"></textarea></label>
+<label class="nc-lbl">কভার ছবি (ভল্ট থেকে, বাছলে ছবিটি পাবলিক হবে)<select class="nc-in" id="image"></select></label>
+<label class="nc-lbl">লিংক (https://…)<input class="nc-in" id="link" maxlength="500"></label>
+<label class="nc-lbl">ক্রম (ছোট সংখ্যা আগে)<input class="nc-in" id="order" type="number" value="0"></label>
+<label class="nc-lbl"><input type="checkbox" id="published" checked> সাইটে দেখাও</label>
+<div class="nc-row"><button class="nc-btn pri" id="save">Save</button><button class="nc-btn" id="cancel" hidden>Cancel</button></div>
+<div class="nc-sub" id="status"></div>
+</div>
+
+<div class="nc-card nc-item">
+<div class="nc-name">প্রজেক্ট</div>
+<div id="projects"></div>
+</div>
+
+<div class="nc-card nc-item">
+<div class="nc-name">হোম ও About-এর ছবি</div>
+<label class="nc-lbl">হোম (কাটা পোর্ট্রেট, ট্রান্সপারেন্ট PNG ভালো)<select class="nc-in" id="hero"></select></label>
+<label class="nc-lbl">About পেজের ছবি (৩:৪)<select class="nc-in" id="about"></select></label>
+<div class="nc-row"><button class="nc-btn pri" id="saveImages">Save</button></div>
+<div class="nc-sub">খালি রাখলে সাইটের সঙ্গে দেওয়া ছবি দেখাবে।</div>
+</div>
+
+<div class="nc-card nc-item">
+<div class="nc-name">পাবলিক ছবি</div>
+<div class="nc-sub">টিক দেওয়া ছবি itsnazmul.cv/media/… লিংকে সবাই দেখতে পাবে। এনক্রিপ্টেড ফাইল এখানে আসে না।</div>
+<div id="media"></div>
+</div>
+
+<div class="nc-card nc-item">
+<div class="nc-name">যোগাযোগের বার্তা</div>
+<div id="contacts"></div>
+</div>
+
+</div></main>
+<script type="module" src="/assets/portfolio.js"></script>
+</body>
+</html>
