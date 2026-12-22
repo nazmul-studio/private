@@ -8,10 +8,12 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
+import { applyContent, contentCss, replaceTexts } from "@/lib/content";
+import { getContent } from "@/lib/content.functions";
 
 function NotFoundComponent() {
   return (
@@ -71,6 +73,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   headers: () => ({ "Cache-Control": "private, no-store" }),
+  loader: () => getContent(),
   head: () => ({
     // Never add og:image or twitter:image here: every page would inherit it.
     meta: [
@@ -120,9 +123,12 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const content = applyContent(Route.useLoaderData());
+  useEffect(() => replaceTexts(content.replace ?? ""), [content.replace]);
 
   return (
     <QueryClientProvider client={queryClient}>
+      <style dangerouslySetInnerHTML={{ __html: contentCss(content) }} />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster theme="dark" position="bottom-center" />
