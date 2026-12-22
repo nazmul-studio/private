@@ -1,6 +1,6 @@
 // Worker entry point (wrangler.jsonc "main"). One Worker, split by hostname:
 //  - itsnazmul.cv and www.itsnazmul.cv: the public portfolio (built from portfolio/ by "npm run build:site").
-//  - admin.itsnazmul.cv: the portfolio admin, behind Cloudflare Access (admin.ts).
+//  - admin.itsnazmul.cv: the portfolio admin (admin-panel/), behind Cloudflare Access (admin.ts).
 //  - every other hostname (vault.itsnazmul.cv, workers.dev): the vault.
 import worker from "./index";
 import entry from "./entry";
@@ -12,14 +12,14 @@ export { SecurityState } from "./security";
 type Env = Parameters<typeof worker.fetch>[1];
 type Site = { fetch: (req: Request, env: unknown, ctx: ExecutionContext) => Promise<Response> };
 const PORTFOLIO_HOSTS = new Set(["itsnazmul.cv", "www.itsnazmul.cv"]);
+const assetsOf = (env: Env) => (env as unknown as { ASSETS: { fetch: (r: Request) => Promise<Response> } }).ASSETS;
 
 // The portfolio's static files are copied to public/_site at build time.
 async function servePortfolio(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (req.method === "GET" || req.method === "HEAD") {
     const url = new URL(req.url);
     url.pathname = "/_site" + url.pathname;
-    const assets = (env as unknown as { ASSETS: { fetch: (r: Request) => Promise<Response> } }).ASSETS;
-    const file = await assets.fetch(new Request(url.toString(), req));
+    const file = await assetsOf(env).fetch(new Request(url.toString(), req));
     if (file.status === 200 || file.status === 304) return file;
   }
   // The portfolio reads its D1 and R2 bindings from here (portfolio/src/lib/env.ts).
@@ -27,12 +27,22 @@ async function servePortfolio(req: Request, env: Env, ctx: ExecutionContext): Pr
   return (portfolioSite as unknown as Site).fetch(req, env, ctx);
 }
 
+// admin.ts checks the Access token on every request; the panel's files are only served after it passes.
+async function serveAdmin(req: Request, env: Env): Promise<Response> {
+  const checked = await handleAdmin(req, env as unknown as Parameters<typeof handleAdmin>[1]);
+  const url = new URL(req.url);
+  if (checked.status !== 200 || url.pathname.startsWith("/api/") || (req.method !== "GET" && req.method !== "HEAD")) return checked;
+  url.pathname = "/_admin" + url.pathname;
+  return assetsOf(env).fetch(new Request(url.toString(), req));
+}
+
 export default {
   scheduled: (e: ScheduledController, env: Env) => entry.scheduled(e, env),
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const { hostname } = new URL(req.url);
+    const { hostname, pathname } = new URL(req.url);
     if (PORTFOLIO_HOSTS.has(hostname)) return servePortfolio(req, env, ctx);
-    if (hostname === "admin.itsnazmul.cv") return handleAdmin(req, env as unknown as Parameters<typeof handleAdmin>[1]);
+    if (hostname === "admin.itsnazmul.cv") return serveAdmin(req, env);
+    if (pathname.startsWith("/_admin")) return new Response("Not found", { status: 404 });
     return entry.fetch(req, env, ctx);
   },
 };

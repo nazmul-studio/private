@@ -1,14 +1,10 @@
-// State of the admin panel design. Everything lives in memory: nothing is read
-// from or written to the database.
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+// State of the admin panel. Projects, messages, media and some settings are
+// loaded from and saved to the admin API (see live.ts).
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ADMIN_DARK, ADMIN_LIGHT, DEFAULTS, type Row, type Value } from "./config";
+import { deleteMessages, failed, load, saveProjects, saveValues, type Content } from "./live";
 import {
-  BLOGS,
-  MEDIA,
-  MESSAGES,
-  NOTICES,
-  PROJECTS,
   SITE_SECTIONS,
   type Blog,
   type MediaItem,
@@ -58,12 +54,24 @@ export function PanelProvider({
   const [values, setValues] = useState<Record<string, Value>>(DEFAULTS);
   const [saved, setSaved] = useState<Record<string, Value>>(DEFAULTS);
   const [tabs, setTabs] = useState<Partial<Record<SectionId, number>>>({});
-  const [projects, setProjects] = useState(PROJECTS);
-  const [blogs, setBlogs] = useState(BLOGS);
-  const [messages, setMessages] = useState(MESSAGES);
-  const [media, setMedia] = useState(MEDIA);
-  const [notices, setNotices] = useState(NOTICES);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [blogs, setBlogs] = useState<Blog[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [media, setMedia] = useState<MediaItem[]>([]);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [sections, setSections] = useState(SITE_SECTIONS);
+
+  const content = useRef<Content>({});
+  useEffect(() => {
+    load().then((d) => {
+      content.current = d.content;
+      setProjects(d.projects);
+      setMessages(d.messages);
+      setMedia(d.media);
+      setValues((v) => ({ ...v, ...d.values }));
+      setSaved((v) => ({ ...v, ...d.values }));
+    }).catch(failed);
+  }, []);
 
   const set = useCallback((key: string, value: Value) => {
     setValues((current) => {
@@ -108,13 +116,13 @@ export function PanelProvider({
     set,
     reset,
     changed,
-    markSaved: () => setSaved(values),
+    markSaved: () => { saveValues(values, saved, content.current); setSaved(values); },
     projects,
-    setProjects,
+    setProjects: (next) => { const after = typeof next === "function" ? next(projects) : next; saveProjects(projects, after); setProjects(after); },
     blogs,
     setBlogs,
     messages,
-    setMessages,
+    setMessages: (next) => { const after = typeof next === "function" ? next(messages) : next; deleteMessages(messages, after); setMessages(after); },
     media,
     setMedia,
     notices,

@@ -1,6 +1,22 @@
 import { defineConfig } from "vite";
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
-export default defineConfig({ resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } }, plugins: [tailwindcss(), tanstackStart(), react()] });
+
+// The panel was designed as a demo; these labels are swapped now that it saves for real.
+const LABELS: [string, string][] = [
+  ["Standalone demo · sample data · changes reset on reload", "Projects, messages, About text, colors and fonts are live. Other sections are not connected yet."],
+  ["Apply demo", "Save"],
+  ["Demo changes applied for this session only.", "Saving…"],
+  ["saved in this preview", "saved"],
+  ["Independent demo · v1.0", "Portfolio admin"],
+];
+const labels = { name: "labels", enforce: "pre" as const, transform(code: string, id: string) {
+  return id.endsWith(".tsx") ? LABELS.reduce((c, [a, b]) => c.replaceAll(a, b), code) : null;
+} };
+
+export default defineConfig({
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+  plugins: [labels, tailwindcss(), react()],
+  build: { outDir: "../public/_admin", emptyOutDir: true },
+});
