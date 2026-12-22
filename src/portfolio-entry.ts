@@ -26,6 +26,8 @@ async function servePortfolio(req: Request, env: Env, ctx: ExecutionContext): Pr
     const file = await assets.fetch(new Request(url.toString(), req));
     if (file.status === 200 || file.status === 304) return file;
   }
+  // The portfolio reads its D1 and R2 bindings from here (portfolio/src/lib/env.ts).
+  (globalThis as { __PORTFOLIO_ENV__?: unknown }).__PORTFOLIO_ENV__ = env;
   return (portfolioSite as unknown as Site).fetch(req, env, ctx);
 }
 

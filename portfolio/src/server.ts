@@ -2,7 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
-import type { Env } from "./lib/env";
+import { getEnv, type Env } from "./lib/env";
 import { serveMedia } from "./lib/media.server";
 
 type ServerEntry = {
@@ -52,10 +52,14 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
-      (globalThis as { __PORTFOLIO_ENV__?: unknown }).__PORTFOLIO_ENV__ = env;
+      // Nitro calls this entry without env, so never overwrite bindings with an empty value.
+      // The Worker entry (src/portfolio-entry.ts) sets them before calling the site.
+      const g = globalThis as { __PORTFOLIO_ENV__?: unknown; __env__?: unknown };
+      const bound = [env, g.__env__].find((e) => (e as Env | undefined)?.DB);
+      if (bound) g.__PORTFOLIO_ENV__ = bound;
       const url = new URL(request.url);
       if (url.pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) {
-        return await serveMedia(request, env as Env, decodeURIComponent(url.pathname.slice(7)));
+        return await serveMedia(request, getEnv(), decodeURIComponent(url.pathname.slice(7)));
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
