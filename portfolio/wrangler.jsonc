@@ -1,0 +1,9 @@
+{
+  "name": "portfolio",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": ".output/server/index.mjs",
+  "assets": { "directory": ".output/public", "binding": "ASSETS" },
+  "d1_databases": [{ "binding": "DB", "database_name": "private", "database_id": "f5053d55-c0d1-4326-9c58-b3a9cba322ae" }],
+  "r2_buckets": [{ "binding": "MEDIA_BUCKET", "bucket_name": "private" }]
+}
