@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS portfolio_hits (day TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind, name));

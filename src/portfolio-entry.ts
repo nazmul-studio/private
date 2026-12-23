@@ -15,6 +15,20 @@ type Site = { fetch: (req: Request, env: unknown, ctx: ExecutionContext) => Prom
 const PORTFOLIO_HOSTS = new Set(["itsnazmul.cv", "www.itsnazmul.cv"]);
 const assetsOf = (env: Env) => (env as unknown as { ASSETS: { fetch: (r: Request) => Promise<Response> } }).ASSETS;
 const dbOf = (env: Env) => (env as unknown as { DB: D1Database }).DB;
+const json = (d: unknown) => new Response(JSON.stringify(d), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+
+// Daily totals only; nothing that identifies a visitor is stored.
+async function count(req: Request, env: Env): Promise<void> {
+  const db = dbOf(env), url = new URL(req.url), day = new Date().toISOString().slice(0, 10);
+  let from = "";
+  try { from = new URL(req.headers.get("Referer") ?? "").hostname; } catch { /* no referrer */ }
+  const hits = [["page", url.pathname.slice(0, 80)], ["device", /Mobi|Android|iPhone/i.test(req.headers.get("User-Agent") ?? "") ? "Phone" : "Computer"]];
+  if (from && !PORTFOLIO_HOSTS.has(from)) hits.push(["from", from.slice(0, 80)]);
+  await db.batch([
+    db.prepare("INSERT INTO portfolio_visits(day,n) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET n=n+1").bind(day),
+    ...hits.map(([kind, name]) => db.prepare("INSERT INTO portfolio_hits(day,kind,name,n) VALUES(?,?,?,1) ON CONFLICT(day,kind,name) DO UPDATE SET n=n+1").bind(day, kind, name)),
+  ]);
+}
 
 // The portfolio's static files are copied to public/_site at build time.
 async function servePortfolio(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -27,9 +41,9 @@ async function servePortfolio(req: Request, env: Env, ctx: ExecutionContext): Pr
   // The portfolio reads its D1 and R2 bindings from here (portfolio/src/lib/env.ts).
   (globalThis as { __PORTFOLIO_ENV__?: unknown }).__PORTFOLIO_ENV__ = env;
   const res = await (portfolioSite as unknown as Site).fetch(req, env, ctx);
-  // Count page views: one number per day, nothing about the visitor. Obvious bots are left out.
+  // Obvious bots are left out.
   if (req.method === "GET" && res.status === 200 && (res.headers.get("content-type") ?? "").includes("text/html") && !/bot|crawl|spider/i.test(req.headers.get("User-Agent") ?? ""))
-    ctx.waitUntil(dbOf(env).prepare("INSERT INTO portfolio_visits(day,n) VALUES(?,1) ON CONFLICT(day) DO UPDATE SET n=n+1").bind(new Date().toISOString().slice(0, 10)).run().catch(() => {}));
+    ctx.waitUntil(count(req, env).catch(() => {}));
   return res;
 }
 
@@ -39,10 +53,10 @@ async function serveAdmin(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
   if (checked.status === 404 && /^\/api\/(library|thumb|images)(\/|$)/.test(url.pathname))
     return handleAdminMedia(req, env as unknown as Parameters<typeof handleAdminMedia>[1]);
-  if (checked.status === 404 && url.pathname === "/api/stats") {
-    const rows = await dbOf(env).prepare("SELECT day,n FROM portfolio_visits ORDER BY day DESC LIMIT 30").all();
-    return new Response(JSON.stringify(rows.results), { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
-  }
+  if (checked.status === 404 && url.pathname === "/api/stats")
+    return json((await dbOf(env).prepare("SELECT day,n FROM portfolio_visits ORDER BY day DESC LIMIT 30").all()).results);
+  if (checked.status === 404 && url.pathname === "/api/analytics")
+    return json((await dbOf(env).prepare("SELECT day,kind,name,n FROM portfolio_hits WHERE day >= date('now','-29 days') LIMIT 3000").all()).results);
   if (checked.status !== 200 || url.pathname.startsWith("/api/") || (req.method !== "GET" && req.method !== "HEAD")) return checked;
   url.pathname = "/_admin" + url.pathname;
   return assetsOf(env).fetch(new Request(url.toString(), req));

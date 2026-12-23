@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { PageShell, pageHead } from "@/components/site/PageShell";
 import { BUDGETS, contactSchema } from "@/lib/contact";
 import { submitContact } from "@/lib/contact.functions";
+import { CONTENT } from "@/lib/content";
 import { Typed } from "@/components/site/Typed";
 
 export const Route = createFileRoute("/contact")({
@@ -22,6 +23,32 @@ const fieldClass =
   "w-full border-0 border-b border-foreground/25 bg-transparent py-3 text-xl text-foreground placeholder:text-foreground/30 transition-colors focus:border-foreground focus:outline-hidden sm:text-2xl";
 const labelClass = "block text-[11px] text-muted-foreground";
 
+// Fields and their order come from the admin panel. Added fields are sent inside the message.
+type Field = { id: string; title: string; long?: boolean; required?: boolean };
+const DEFAULT_FIELDS: Field[] = [
+  { id: "name", title: "Your name" },
+  { id: "email", title: "Email" },
+  { id: "company", title: "Company (optional)" },
+  { id: "budget", title: "Budget" },
+  { id: "message", title: "About the project" },
+];
+const PLACEHOLDERS: Record<string, string> = {
+  name: "Jane Doe",
+  email: "jane@company.com",
+  company: "Company name",
+  message: "What are you building, and when do you need it?",
+};
+
+function fields(): Field[] {
+  const saved = (CONTENT as unknown as { form?: Field[] }).form;
+  const list = saved ? [...saved] : [...DEFAULT_FIELDS];
+  // The form cannot be sent without these three.
+  for (const field of DEFAULT_FIELDS) {
+    if (["name", "email", "message"].includes(field.id) && !list.some((f) => f.id === field.id)) list.push(field);
+  }
+  return list;
+}
+
 function Contact() {
   const send = useServerFn(submitContact);
   const [budget, setBudget] = useState<string>(BUDGETS[0]);
@@ -29,6 +56,7 @@ function Contact() {
   const mutation = useMutation({ mutationFn: send });
   const sent = mutation.data?.ok === true;
   const failed = mutation.isError || mutation.data?.ok === false;
+  const list = fields();
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -38,25 +66,79 @@ function Contact() {
       const value = form.get(key);
       return typeof value === "string" ? value : "";
     };
-    const parsed = contactSchema.safeParse({
+    const values = {
       name: text("name"),
       email: text("email"),
       company: text("company"),
       budget,
       message: text("message"),
       website: text("website"),
-    });
+    };
+    const next: Record<string, string> = {};
+    const added = list.filter((f) => !DEFAULT_FIELDS.some((d) => d.id === f.id));
+    for (const f of added) if (f.required && !text(f.id).trim()) next[f.id] = "This field is required";
+    let parsed = contactSchema.safeParse(values);
+    if (parsed.success) {
+      const extra = added.filter((f) => text(f.id).trim()).map((f) => `${f.title}: ${text(f.id).trim()}`);
+      if (extra.length) parsed = contactSchema.safeParse({ ...values, message: [values.message, ...extra].join("\n") });
+    }
     if (!parsed.success) {
-      const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
         const key = String(issue.path[0] ?? "");
         if (!(key in next)) next[key] = issue.message;
       }
-      setErrors(next);
-      return;
     }
-    setErrors({});
+    setErrors(next);
+    if (!parsed.success || Object.keys(next).length) return;
     mutation.mutate({ data: parsed.data });
+  };
+
+  const renderField = (field: Field) => {
+    if (field.id === "budget") {
+      return (
+        <fieldset key={field.id} className="sm:col-span-2">
+          <legend className={labelClass}>{field.title}</legend>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {BUDGETS.map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={budget === option}
+                onClick={() => setBudget(option)}
+                className={`rounded-full border px-4 py-2 text-xs transition-colors ${
+                  budget === option
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-foreground/25 text-foreground hover:border-foreground"
+                }`}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      );
+    }
+    const large = field.id === "message" || field.long;
+    return (
+      <div key={field.id} className={large ? "sm:col-span-2" : ""}>
+        <label htmlFor={field.id} className={labelClass}>
+          {field.title}
+        </label>
+        {large ? (
+          <textarea id={field.id} name={field.id} rows={4} placeholder={PLACEHOLDERS[field.id] ?? ""} className={`${fieldClass} resize-y`} />
+        ) : (
+          <input
+            id={field.id}
+            name={field.id}
+            type={field.id === "email" ? "email" : "text"}
+            autoComplete={field.id === "company" ? "organization" : field.id === "name" || field.id === "email" ? field.id : "off"}
+            placeholder={PLACEHOLDERS[field.id] ?? ""}
+            className={fieldClass}
+          />
+        )}
+        <FieldError message={errors[field.id]} />
+      </div>
+    );
   };
 
   return (
@@ -92,71 +174,7 @@ function Contact() {
           </div>
         ) : (
           <form onSubmit={onSubmit} noValidate className="relative space-y-10">
-            <div className="grid gap-10 sm:grid-cols-2">
-              <div>
-                <label htmlFor="name" className={labelClass}>
-                  Your name
-                </label>
-                <input id="name" name="name" autoComplete="name" placeholder="Jane Doe" className={fieldClass} />
-                <FieldError message={errors["name"]} />
-              </div>
-              <div>
-                <label htmlFor="email" className={labelClass}>
-                  Email
-                </label>
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  placeholder="jane@company.com"
-                  className={fieldClass}
-                />
-                <FieldError message={errors["email"]} />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="company" className={labelClass}>
-                Company (optional)
-              </label>
-              <input id="company" name="company" autoComplete="organization" placeholder="Company name" className={fieldClass} />
-            </div>
-
-            <fieldset>
-              <legend className={labelClass}>Budget</legend>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {BUDGETS.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={budget === option}
-                    onClick={() => setBudget(option)}
-                    className={`rounded-full border px-4 py-2 text-xs transition-colors ${
-                      budget === option
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-foreground/25 text-foreground hover:border-foreground"
-                    }`}
-                  >
-                    {option}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-
-            <div>
-              <label htmlFor="message" className={labelClass}>
-                About the project
-              </label>
-              <textarea
-                id="message"
-                name="message"
-                rows={4}
-                placeholder="What are you building, and when do you need it?"
-                className={`${fieldClass} resize-y`}
-              />
-              <FieldError message={errors["message"]} />
-            </div>
+            <div className="grid gap-10 sm:grid-cols-2">{list.map(renderField)}</div>
 
             {/* Hidden from people; bots fill it in. */}
             <input name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
