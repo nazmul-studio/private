@@ -10,14 +10,21 @@ const LABELS: [string, string][] = [
   ['import { Dashboard, ProjectsPage', 'import { Dashboard } from "./dashboard";\nimport { Animation, MenuEditor } from "./extra";\nimport { FormEditor, Analytics } from "./form";\nimport { ProjectsPage'],
   ['case "dashboard": return <Dashboard />;', 'case "dashboard": return <Dashboard />;\n    case "animation": return <Animation />;\n    case "navigation": return <MenuEditor />;\n    case "analytics": return <Analytics />;\n    case "contact": return <><FormEditor /><SettingsPage id={section} /></>;'],
   ['"typography"];', '"typography", "animation", "analytics"];'],
-  ["Standalone demo · sample data · changes reset on reload", "Connected to your website. Upload new images in the vault."],
+  // Media and Logs pages; Admin UI choices are saved with the site content.
+  ['import { FormEditor, Analytics } from "./form";', 'import { FormEditor, Analytics } from "./form";\nimport { Media, Logs } from "./tools";'],
+  ['case "media": return <MediaPage />;', 'case "media": return <Media />;\n    case "logs": return <Logs />;'],
+  ['"animation", "analytics"];', '"animation", "analytics", "media", "logs", "adminui"];'],
+  ['group.fields.filter((f) => FIELDS.includes(f.k))', 'group.fields.filter((f) => FIELDS.includes(f.k) || f.k.startsWith("adminui."))'],
+  ['if (content.css) values["design.css"]', 'Object.assign(values, content.adminui ?? {});\n  if (content.css) values["design.css"]'],
+  ['if (changed("design.css"))', 'for (const k of Object.keys(values)) if (k.startsWith("adminui.") && changed(k)) (next.adminui ||= {})[k] = values[k];\n  if (changed("design.css"))'],
+  ["Standalone demo · sample data · changes reset on reload", "Connected to your website. Upload new images in Media."],
   ["Apply demo", "Save"],
   ["Demo changes applied for this session only.", "Saving…"],
   ["saved in this preview", "saved"],
   ["Independent demo · v1.0", "Portfolio admin"],
 ];
 const labels = { name: "labels", enforce: "pre" as const, transform(code: string, id: string) {
-  return id.endsWith(".tsx") ? LABELS.reduce((c, [a, b]) => c.replaceAll(a, b), code) : null;
+  return /\.tsx?$/.test(id) ? LABELS.reduce((c, [a, b]) => c.replaceAll(a, b), code) : null;
 } };
 
 export default defineConfig({

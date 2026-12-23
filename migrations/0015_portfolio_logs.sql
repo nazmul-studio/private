@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS portfolio_logs (at INTEGER NOT NULL, email TEXT NOT NULL, action TEXT NOT NULL);
