@@ -1,9 +1,9 @@
-// Connects the panel to the admin API (src/admin.ts in the repo root).
+// Connects the panel to the admin API (src/admin.ts and src/admin-media.ts in the repo root).
 import { toast } from "sonner";
 import { type Row, type Value } from "./config";
 import type { MediaItem, Message, Project } from "./mock";
 
-const SITE_URL = "https://itsnazmul.cv/media/";
+const SITE_URL = "/api/thumb/";
 type Group = Record<string, string>;
 export type Content = Record<string, Group | string>;
 
@@ -16,32 +16,39 @@ export const failed = (e: unknown) => { toast.error(`Could not save or load (${(
 
 // panel setting -> [site content group, key]
 const MAP: Record<string, [string, string]> = {
+  "home.hero.name": ["site", "name"], "home.hero.profession": ["site", "role"], "home.hero.subtitle": ["site", "company"],
+  "home.hero.location": ["site", "city"], "home.hero.description": ["site", "intro"],
   "about.heading": ["about", "title"], "about.intro": ["about", "lead"], "about.description": ["about", "body"],
   "design.background": ["color", "background"], "design.text": ["color", "foreground"],
   "design.font": ["font", "body"], "design.fontPrimary": ["font", "display"], "design.fontSecondary": ["font", "script"],
 };
+const IMAGES = [["home.hero.profile", "hero"], ["about.image", "about"]] as const;
+const idOf = (url: unknown) => (String(url).startsWith(SITE_URL) ? String(url).slice(SITE_URL.length) : null);
 
 export async function load() {
-  const [p, m, f, content] = await Promise.all([api("projects"), api("messages"), api("media"), api("content")]);
+  const [p, m, lib, content] = await Promise.all([api("projects"), api("messages"), api("library"), api("content")]);
   const projects: Project[] = p.map((x: any) => ({
     id: x.id, title: x.title, category: x.category, year: x.year, description: x.description,
     image: x.image_media_id ? SITE_URL + x.image_media_id : "", images: [], github: "", live: x.link_url ?? "", tech: [], featured: false,
     status: x.published ? "Published" : "Draft", visible: true, seoTitle: "", seoDescription: "", ratio: "4 / 3", radius: 4, hover: "3D tilt",
   }));
   const messages: Message[] = m.map((x: any) => ({ ...x, date: new Date(x.created_at).toISOString(), read: false, starred: false, archived: false }));
-  const media: MediaItem[] = f.map((x: any) => ({ id: x.id, name: x.id.slice(0, 8), url: SITE_URL + x.id, kind: "image", category: "Projects", sizeKb: Math.round(x.size / 1024), width: 0, height: 0, alt: "", used: true }));
+  const media: MediaItem[] = lib.files.map((x: any) => ({ id: x.id, name: x.name, url: SITE_URL + x.id, kind: "image", category: "Projects", sizeKb: Math.round(x.size / 1024), width: 0, height: 0, alt: "", used: true }));
   const values: Record<string, Value> = {};
   for (const [key, [g, k]] of Object.entries(MAP)) {
     const v = (content as any)[g]?.[k];
     if (v) values[key] = v;
   }
+  const services = (content.about as Group | undefined)?.["services"];
+  if (services) values["about.services"] = services.split("\n").map((title, i) => ({ id: `s${i}`, title }));
+  for (const [key, slot] of IMAGES) if (lib[slot]) values[key] = SITE_URL + lib[slot];
   if (content.css) values["design.css"] = content.css;
   return { projects, messages, media, values, content: content as Content };
 }
 
 const row = (p: Project, i: number) => ({
   title: p.title, category: p.category, year: p.year, description: p.description,
-  image_media_id: p.image.startsWith(SITE_URL) ? p.image.slice(SITE_URL.length) : null,
+  image_media_id: idOf(p.image),
   link_url: p.live, sort_order: i, published: p.status === "Published" && p.visible,
 });
 
@@ -61,8 +68,12 @@ export function deleteMessages(before: Message[], after: Message[]) {
 export function saveValues(values: Record<string, Value>, saved: Record<string, Value>, content: Content) {
   const next: any = structuredClone(content);
   const changed = (k: string) => JSON.stringify(values[k]) !== JSON.stringify(saved[k]);
-  for (const [key, [g, k]] of Object.entries(MAP)) if (changed(key)) (next[g] ||= {})[k] = String(values[key]);
+  for (const [key, [g, k]] of Object.entries(MAP)) if (changed(key)) {
+    const v = String(values[key]).trim();
+    if (v) (next[g] ||= {})[k] = v; else delete next[g]?.[k];
+  }
   if (changed("design.css")) next.css = String(values["design.css"]);
   if (changed("about.services")) (next.about ||= {}).services = (values["about.services"] as Row[]).map((r) => String(r["title"])).join("\n");
   later(async () => { await api("content", "PUT", next); Object.assign(content, next); toast.success("Saved to the website."); });
+  if (IMAGES.some(([k]) => changed(k))) later(() => api("images", "PUT", Object.fromEntries(IMAGES.map(([k, slot]) => [slot, idOf(values[k])]))));
 }
