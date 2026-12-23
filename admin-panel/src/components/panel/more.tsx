@@ -89,13 +89,25 @@ export function Seo() {
 
 export function Settings() {
   const { data, set, save } = useGroup("settings");
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  useEffect(() => { get("/api/maintenance").then(setClosed).catch(() => {}); }, []);
   if (!data) return <Loading />;
+  const close = async (target: "portfolio" | "vault") => {
+    const also = target === "portfolio" ? " This admin panel closes too." : "";
+    if (!confirm(`Put the ${target} in maintenance?${also} You can only reopen it with the link sent to your email.`)) return;
+    const r = await fetch("/api/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target }) });
+    if (r.ok) location.reload(); else alert("The email could not be sent, so nothing was closed.");
+  };
   return (
     <Page title="Settings">
       <div className={box}>
-        <Check label="Maintenance mode (visitors see only the message below)" checked={!!data["maintenance"]} onChange={(v) => set("maintenance", v)} />
-        <Text label="Maintenance message" value={data["message"] ?? ""} onChange={(v) => set("message", v)} />
-        <button type="button" className={button} onClick={save}>Save</button>
+        <p className="text-sm text-foreground">Maintenance mode</p>
+        <Text label="Message visitors see on the portfolio (save it first)" value={data["message"] ?? ""} onChange={(v) => set("message", v)} />
+        <button type="button" className={button} onClick={save}>Save message</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} onClick={() => close("portfolio")}>Close portfolio and admin</button>
+          <button type="button" className={button} disabled={closed["vault"]} onClick={() => close("vault")}>{closed["vault"] ? "Vault is closed" : "Close vault"}</button>
+        </div>
       </div>
     </Page>
   );

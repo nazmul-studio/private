@@ -1,11 +1,12 @@
 // Worker entry (wrangler.jsonc "main"). Applies the admin's SEO, Sections and maintenance settings,
 // adds security headers to the portfolio and admin, and passes everything to portfolio-entry.ts.
-// Maintenance mode closes the portfolio and the vault. The admin stays open so it can be switched off.
+// Portfolio maintenance also closes the admin. The vault closes on its own.
 import base from "./portfolio-entry";
+import { closed, sendLink, type MaintEnv, type State, type Target } from "./maintenance";
 export { SecurityState } from "./security";
 
 type Env = Parameters<typeof base.fetch>[1];
-type Rules = { seo?: Record<string, string | boolean>; settings?: { maintenance?: boolean; message?: string }; sections?: { order?: string[]; hidden?: string[] } };
+type Rules = { seo?: Record<string, string | boolean>; settings?: { message?: string }; sections?: { order?: string[]; hidden?: string[] } };
 const SITE = new Set(["itsnazmul.cv", "www.itsnazmul.cv"]);
 const PAGES: Record<string, string> = { "/": "home", "/about": "about", "/contact": "contact", "/blogs": "blogs" };
 const HIDE: Record<string, string> = {
@@ -24,18 +25,17 @@ function secure(res: Response): Response {
   return out;
 }
 
-async function rules(env: Env): Promise<Rules> {
+async function load(env: Env): Promise<{ rules: Rules; portfolio?: State; vault?: State }> {
   try {
-    const r = await (env as unknown as { DB: D1Database }).DB.prepare("SELECT value FROM portfolio_settings WHERE key='content'").first<{ value: string }>();
-    return r ? (JSON.parse(r.value) as Rules) : {};
+    const r = await (env as unknown as { DB: D1Database }).DB.prepare("SELECT key,value FROM portfolio_settings WHERE key IN ('content','maint_portfolio','maint_vault')").all<{ key: string; value: string }>();
+    const get = (key: string) => {
+      const row = r.results.find((x) => x.key === key);
+      return row ? JSON.parse(row.value) : undefined;
+    };
+    return { rules: (get("content") ?? {}) as Rules, portfolio: get("maint_portfolio"), vault: get("maint_vault") };
   } catch {
-    return {}; // the site still works without its settings
+    return { rules: {} }; // the site still works without its settings
   }
-}
-
-function closed(message: string | undefined): Response {
-  const text = escape(message || "The site is being updated. Please come back soon.");
-  return secure(new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Back soon</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:18px system-ui;text-align:center;padding:24px">${text}`, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "3600" } }));
 }
 
 function sectionCss(s: Rules["sections"]): string {
@@ -44,15 +44,35 @@ function sectionCss(s: Rules["sections"]): string {
   return css.join("");
 }
 
+// GET: which sites are closed. POST {target}: email the reopen link, then close. The Access check is done first.
+async function maintenanceApi(req: Request, env: Env, ctx: ExecutionContext, state: { portfolio?: State; vault?: State }): Promise<Response> {
+  const check = await base.fetch(req.clone() as typeof req, env, ctx);
+  if (check.status !== 404) return check;
+  const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  if (req.method === "GET") return json({ portfolio: !!state.portfolio, vault: !!state.vault });
+  const target = ((await req.json().catch(() => null)) as { target?: Target } | null)?.target;
+  if (req.method !== "POST" || (target !== "portfolio" && target !== "vault")) return json({ error: "bad_body" }, 400);
+  try {
+    await sendLink(env as unknown as MaintEnv, target);
+  } catch {
+    return json({ error: "mail_failed" }, 502);
+  }
+  return json({ ok: true });
+}
+
 export default {
   scheduled: base.scheduled,
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { hostname, pathname } = new URL(req.url);
-    if (hostname === "admin.itsnazmul.cv") return secure(await base.fetch(req, env, ctx));
-    const r = await rules(env);
-    // Every request to the portfolio and the vault (pages, files and API) is refused while this is on.
-    if (r.settings?.maintenance) return closed(r.settings.message);
-    if (!SITE.has(hostname)) return base.fetch(req, env, ctx);
+    const { rules: r, portfolio, vault } = await load(env);
+    const mail = env as unknown as MaintEnv;
+    if (hostname === "admin.itsnazmul.cv") {
+      if (portfolio) return closed(req, mail, "portfolio", portfolio, "The admin panel is in maintenance. Open the link sent to your email.");
+      if (pathname === "/api/maintenance") return secure(await maintenanceApi(req, env, ctx, { ...(vault ? { vault } : {}) }));
+      return secure(await base.fetch(req, env, ctx));
+    }
+    if (!SITE.has(hostname)) return vault ? closed(req, mail, "vault", vault, undefined) : base.fetch(req, env, ctx);
+    if (portfolio) return closed(req, mail, "portfolio", portfolio, r.settings?.message);
 
     const page = req.method === "GET" && (req.headers.get("Accept") ?? "").includes("text/html");
     const res = secure(await base.fetch(req, env, ctx));
