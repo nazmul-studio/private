@@ -7,10 +7,24 @@ import { NAV, NAV_ITEMS, type SectionId } from "@/components/panel/nav";
 import "./styles.css";
 
 // Only what really saves to the website is shown; the rest of the design stays in the code until it is connected.
-const PAGES = ["dashboard", "projects", "messages", "home", "about", "design"];
+const PAGES = ["dashboard", "projects", "messages", "home", "about", "design", "contact", "navigation", "footer", "typography"];
 const FIELDS = ["home.hero.name", "home.hero.profession", "home.hero.subtitle", "home.hero.location", "home.hero.description", "home.hero.profile",
   "about.heading", "about.intro", "about.description", "about.services", "about.image",
   "design.background", "design.text", "design.font", "design.fontPrimary", "design.fontSecondary", "design.css"];
+
+// Pages whose fields match what the website really shows. d is the website's current text.
+const text = (title: string, list: [string, string, string][]) => [{ label: title, groups: [{ title, fields: list.map(([k, l, d]) => ({ t: "text" as const, k, l, d })) }] }];
+const size = (k: string, l: string) => ({ t: "range" as const, k, l, d: 100, min: 60, max: 160, unit: "%", step: 5 });
+const OWN = {
+  contact: text("Contact page", [["contact.title", "Heading", "Let’s make something"], ["contact.name", "Name label", "Your name"], ["contact.email", "Email label", "Email"], ["contact.company", "Company label", "Company (optional)"], ["contact.budget", "Budget label", "Budget"], ["contact.message", "Message label", "About the project"], ["contact.button", "Button", "Send message"], ["contact.sent", "Success title", "Message sent"], ["contact.thanks", "Success text", "Thank you. Your message has been received."]]),
+  navigation: text("Menu names", [["nav.work", "Work", "Work"], ["nav.about", "About", "About"], ["nav.contact", "Contact", "Contact"]]),
+  footer: text("Footer", [["footer.next", "Small title", "Next"], ["footer.cta", "Big link", "Let’s talk"]]),
+  typography: [{ label: "Sizes", groups: [{ title: "Text size", fields: [size("type.base", "Whole site"), size("type.name", "Name on home page"), size("type.heading", "Headings")] }] }],
+};
+for (const [id, tabs] of Object.entries(OWN)) {
+  (SETTINGS as Record<string, unknown>)[id] = tabs;
+  for (const f of tabs.flatMap((t) => t.groups.flatMap((g) => g.fields))) { DEFAULTS[f.k] = f.d; FIELDS.push(f.k); }
+}
 
 for (const group of NAV) group.items = group.items.filter((i) => PAGES.includes(i.id));
 NAV.splice(0, NAV.length, ...NAV.filter((g) => g.items.length));

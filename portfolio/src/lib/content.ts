@@ -1,7 +1,7 @@
 import { SITE, DEFAULT_SITE } from "@/lib/site";
 
 type Group = Record<string, string | undefined>;
-export type Content = { site?: Group; about?: Group; font?: Group; color?: Group; size?: Group; replace?: string; css?: string };
+export type Content = { site?: Group; about?: Group; contact?: Group; nav?: Group; footer?: Group; font?: Group; color?: Group; size?: Group; replace?: string; css?: string };
 
 export let CONTENT: Content = {};
 
@@ -20,6 +20,14 @@ export function applyContent(json: string): Content {
   }
   Object.assign(SITE, site);
   return CONTENT;
+}
+
+// Headings that are typed out are swapped before typing starts.
+export function typedLabel(text: string): string {
+  if (text === "Next") return CONTENT.footer?.["next"] || text;
+  if (text === "Let’s talk") return CONTENT.footer?.["cta"] || text;
+  if (text === "Let’s make something") return CONTENT.contact?.["title"] || text;
+  return text;
 }
 
 export function contentCss(c: Content): string {
@@ -48,19 +56,37 @@ export function contentCss(c: Content): string {
   return [...imports, ...rules, c.css ?? ""].join("\n").replace(/</g, "");
 }
 
-// "old text => new text" lines, applied to the page's text.
+// [group, key, the site's text, where it is, only on this page]
+const NAV_AT = "header a, nav a, [role=dialog] a";
+const LABELS: ["nav" | "contact", string, string, string, string?][] = [
+  ["nav", "work", "Work", NAV_AT],
+  ["nav", "about", "About", NAV_AT],
+  ["nav", "contact", "Contact", NAV_AT],
+  ["contact", "name", "Your name", "main label", "/contact"],
+  ["contact", "email", "Email", "main label", "/contact"],
+  ["contact", "company", "Company (optional)", "main label", "/contact"],
+  ["contact", "budget", "Budget", "main legend", "/contact"],
+  ["contact", "message", "About the project", "main label", "/contact"],
+  ["contact", "button", "Send message", "main button", "/contact"],
+  ["contact", "sent", "Message sent", "main p", "/contact"],
+  ["contact", "thanks", "Thank you. Your message has been received.", "main p", "/contact"],
+];
+
+// Applies the menu and contact form names, and "old text => new text" lines, to the page.
 export function replaceTexts(list: string): () => void {
   const map = new Map<string, string>();
   for (const line of list.split("\n")) {
     const [from, ...to] = line.split("=>");
     if (from?.trim() && to.length) map.set(from.trim(), to.join("=>").trim());
   }
-  if (!map.size) return () => {};
+  const labels = LABELS.filter(([group, key]) => CONTENT[group]?.[key]);
+  if (!map.size && !labels.length) return () => {};
   const run = () => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const old = n.nodeValue?.trim() ?? "";
-      const next = map.get(old);
+      const label = labels.find(([, , from, at, page]) => from === old && (!page || location.pathname === page) && n.parentElement?.closest(at));
+      const next = label ? CONTENT[label[0]]?.[label[1]] : map.get(old);
       if (next !== undefined && next !== old) n.nodeValue = (n.nodeValue ?? "").replace(old, next);
     }
   };

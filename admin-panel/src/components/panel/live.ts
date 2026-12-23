@@ -16,6 +16,9 @@ export const failed = (e: unknown) => { toast.error(`Could not save or load (${(
 
 // panel setting -> [site content group, key]
 const MAP: Record<string, [string, string]> = {
+  "contact.title": ["contact", "title"], "contact.name": ["contact", "name"], "contact.email": ["contact", "email"], "contact.company": ["contact", "company"], "contact.budget": ["contact", "budget"], "contact.message": ["contact", "message"], "contact.button": ["contact", "button"], "contact.sent": ["contact", "sent"], "contact.thanks": ["contact", "thanks"],
+  "nav.work": ["nav", "work"], "nav.about": ["nav", "about"], "nav.contact": ["nav", "contact"], "footer.next": ["footer", "next"], "footer.cta": ["footer", "cta"],
+  "type.base": ["size", "base"], "type.name": ["size", "name"], "type.heading": ["size", "heading"],
   "home.hero.name": ["site", "name"], "home.hero.profession": ["site", "role"], "home.hero.subtitle": ["site", "company"],
   "home.hero.location": ["site", "city"], "home.hero.description": ["site", "intro"],
   "about.heading": ["about", "title"], "about.intro": ["about", "lead"], "about.description": ["about", "body"],
@@ -37,7 +40,7 @@ export async function load() {
   const values: Record<string, Value> = {};
   for (const [key, [g, k]] of Object.entries(MAP)) {
     const v = (content as any)[g]?.[k];
-    if (v) values[key] = v;
+    if (v) values[key] = g === "size" ? Number(v) : v;
   }
   const services = (content.about as Group | undefined)?.["services"];
   if (services) values["about.services"] = services.split("\n").map((title, i) => ({ id: `s${i}`, title }));

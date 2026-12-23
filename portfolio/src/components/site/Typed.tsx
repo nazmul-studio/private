@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
+import { typedLabel } from "@/lib/content";
+
 // Text that is typed out, letter by letter, the first time it scrolls into view.
 // The whole text stays in the page (the untyped part is see-through), so the layout
 // never moves and screen readers and search engines read it as usual.
-export function Typed({ text, delay = 0 }: { text: string; delay?: number }) {
+export function Typed({ text: original, delay = 0 }: { text: string; delay?: number }) {
+  const text = typedLabel(original);
   const ref = useRef<HTMLSpanElement>(null);
   const [count, setCount] = useState(0);
 
