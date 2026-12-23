@@ -1,5 +1,5 @@
-// Admin uploads, public/private switch and activity log. Only reached after admin.ts has checked
-// the Access token (and Origin for writes).
+// Admin uploads, public/private switch, activity log and blog posts. Only reached after admin.ts has
+// checked the Access token (and Origin for writes).
 type Env = { DB: D1Database; MEDIA_BUCKET: R2Bucket; TOTAL_CAP_BYTES?: string };
 const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
 const WHERE = "enc=0 AND deleted_at IS NULL AND mime LIKE 'image/%' AND mime<>'image/svg+xml'";
@@ -8,7 +8,19 @@ const MAX = 10 * 1024 * 1024;
 
 export async function handleAdminTools(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), db = env.DB, m = req.method;
-  const [, , name, id] = url.pathname.split("/");
+  const [, , name, id, postId] = url.pathname.split("/");
+  if (name === "files" && id === "posts") {
+    if (m === "GET") return json((await db.prepare("SELECT id,title,body,published FROM portfolio_posts ORDER BY created_at DESC").all()).results);
+    if (m === "DELETE" && postId) {
+      await db.prepare("DELETE FROM portfolio_posts WHERE id=?").bind(postId).run();
+      return json({ ok: true });
+    }
+    const b = m === "PUT" ? ((await req.json().catch(() => null)) as Record<string, unknown> | null) : null;
+    if (!b || !postId || !String(b["title"] ?? "").trim()) return json({ error: "bad_body" }, 400);
+    await db.prepare("INSERT INTO portfolio_posts(id,title,body,published,created_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body,published=excluded.published")
+      .bind(postId.slice(0, 64), String(b["title"]).slice(0, 200), String(b["body"] ?? "").slice(0, 50000), b["published"] ? 1 : 0, Date.now()).run();
+    return json({ ok: true });
+  }
   if (name === "files" && m === "GET") {
     const r = await db.prepare(`SELECT id,name,size,EXISTS(SELECT 1 FROM portfolio_public_media p WHERE p.media_id=media_metadata.id) AS public FROM media_metadata WHERE ${WHERE} ORDER BY created_at DESC LIMIT 300`).all();
     return json(r.results);
