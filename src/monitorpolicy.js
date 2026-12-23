@@ -1,6 +1,7 @@
 // Pure Router Monitor logic for the Worker: checks the router's report, stores it compactly, adds up the day and builds the router's policy.
 // Shared rule logic (validation, scopes, matching) lives in public/assets/monitor/rules.js, because the page uses it too.
 import { appFromNdpi, appById, appOf, APPS, DOH_DOMAINS } from "../public/assets/monitor/apps.js";
+import { rootDomain } from "../public/assets/monitor/domains.js";
 import { PROTECTION_KEYS, PROTECTION_SWITCHES } from "../public/assets/monitor/contracts.js";
 import { ruleDomains, validMac } from "../public/assets/monitor/rules.js";
 import { cleanText } from "./netpolicy.js";
@@ -75,8 +76,9 @@ export const ONLINE_MS = 5 * 60e3;
 export function overview(today, yesterday, total, now) {
   const h = Math.floor((now + TZ) / 3600e3) % 24, base = Math.floor(now / 3600e3);
   const hours = Array.from({ length: 24 }, (_, i) => { const k = h - 23 + i, [allowed, blocked] = (k >= 0 ? today : yesterday).hours[(k + 24) % 24]; return { hour: base - 23 + i, allowed, blocked }; });
-  const t = (o) => top(o, 8).map(([name, count]) => ({ name, count }));
-  return { activeDevices: Object.values(today.use).filter((u) => now - u[4] < ONLINE_MS).length, totalDevices: total, requestsToday: today.req, blockedToday: today.blk, vpnAttemptsToday: Object.values(today.vpn).reduce((n, v) => n + v[0], 0), topDomains: t(today.dom), topApps: t(today.app), hours };
+  const t = (o) => top(o, 8).map(([name, count]) => ({ name, count })), roots = {};
+  for (const [k, n] of Object.entries(today.dom)) if (!/^[\d.]+$|:/.test(k)) add(roots, rootDomain(k), n); // summed per main domain; server addresses without a name are left out
+  return { activeDevices: Object.values(today.use).filter((u) => now - u[4] < ONLINE_MS).length, totalDevices: total, requestsToday: today.req, blockedToday: today.blk, vpnAttemptsToday: Object.values(today.vpn).reduce((n, v) => n + v[0], 0), topDomains: t(roots), topApps: t(today.app), hours };
 }
 
 /**

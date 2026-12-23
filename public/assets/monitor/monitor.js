@@ -12,7 +12,8 @@ import { cleanPattern, inSchedule, internetRule, protectionLabel, ruleName } fro
 import { ago, bytes, dialog, empty, errText, esc, failed, loading, num, sw, toast, when } from './ui.js';
 
 const TABS = [['overview', 'Overview'], ['logs', 'Live logs'], ['rules', 'Block rules'], ['vpn', 'VPN protection'], ['devices', 'Devices & users']];
-const REFRESH = { overview: 30e3, vpn: 30e3, devices: 30e3 }, STATUS_MS = 30e3;
+const REFRESH = { overview: 30e3, vpn: 30e3, devices: 30e3 }, STATUS_MS = 30e3, OFFLINE_MS = 3 * 60e3; // the router reports every 10 seconds, the vault notes it at least once a minute
+const LOGO = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 17.5h.01M10 17.5h.01M8.5 10a5 5 0 017 0M5.5 6.5a9.5 9.5 0 0113 0"/><path class="rm-cut" d="M3 3l18 18"/></svg>';
 const AUDIT = { rule_add: 'Rule added', rule_edit: 'Rule changed', rule_delete: 'Rule deleted', protection: 'Protection changed', name: 'Name changed' };
 const LIMITS = ['A VPN that disguises itself as normal HTTPS cannot be recognised every time.', 'A VPN on someone\'s own server (VPS) is not on any list.', 'Mobile data does not pass through this router, so it is not monitored or blocked.'];
 
@@ -28,8 +29,7 @@ class RouterMonitor {
     } catch { this.host.innerHTML = `<div class="nc rm">${failed('Router Monitor')}</div>`; this.host.querySelector('[data-a=retry]').addEventListener('click', () => this.init()); return; }
     this.logs = new LogView({ provider: this.p, act: { blockDomain: (e) => this.quickBlock('domain', e.domain.replace(/^www\./, '')), blockApp: (e) => this.quickBlock('app', e.app), unblock: (e) => this.quickUnblock(e.ruleId) } });
     this.shell = true;
-    this.host.innerHTML = `<div class="nc rm"><div class="nc-card nc-head"><div><h2 class="nc-title">Router Monitor</h2><p class="nc-sub" data-sub></p></div>${this.status.provider === 'mock' ? '<span class="nc-pill rm-warn">Demo data</span>' : ''}</div>
-      <p class="rm-notice" role="note"><span lang="bn">নেটওয়ার্ক মনিটরিং চালু আছে।</span> Network monitoring is on: visited site names are saved for ${num(this.status.retentionDays)} days.</p>
+    this.host.innerHTML = `<div class="nc rm"><div class="nc-card nc-head"><div class="rm-brand" data-brand><span class="rm-logo">${LOGO}</span><div><h2 class="nc-title">Router Monitor</h2><p class="rm-state" role="status" data-state></p><p class="nc-sub" data-sub></p></div></div>${this.status.provider === 'mock' ? '<span class="nc-pill rm-warn">Demo data</span>' : ''}</div>
       <div class="nc-tabs" role="tablist" aria-label="Router Monitor">${TABS.map(([k, l]) => `<button type="button" class="nc-tab" role="tab" id="rm-tab-${k}" aria-controls="rm-panel" data-a="tab" data-id="${k}">${esc(l)}</button>`).join('')}</div>
       <div id="rm-panel" role="tabpanel" tabindex="-1"></div></div>`;
     this.host.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) this.onClick(b); });
@@ -48,8 +48,9 @@ class RouterMonitor {
   }
   leave() { clearInterval(this.timer); clearInterval(this.poll); this.logs?.unmount(); this.shown = null; }
   drawStatus() {
-    const s = this.status;
-    this.host.querySelector('[data-sub]').textContent = s.provider === 'mock' ? 'Sample data made in this browser. Changes are not saved and nothing is blocked.' : s.agentLast ? `Router agent: ${Date.now() - s.agentLast < 5 * 60e3 ? 'connected' : 'offline'}, last report ${ago(s.agentLast)}${s.dayFull ? '. Today\'s log limit is reached: new entries are only counted.' : ''}` : 'The router agent has not reported yet. Follow docs/router-setup.md.';
+    const s = this.status, mock = s.provider === 'mock', on = mock || (!!s.agentLast && Date.now() - s.agentLast < OFFLINE_MS), state = this.host.querySelector('[data-state]'), text = on ? 'Connected' : 'Disconnected';
+    this.host.querySelector('[data-brand]').classList.toggle('on', on); if (state.textContent !== text) state.textContent = text;
+    this.host.querySelector('[data-sub]').textContent = mock ? 'Sample data made in this browser. Changes are not saved and nothing is blocked.' : `${s.agentLast ? `Last report ${ago(s.agentLast)}` : 'No report from the router yet'} · site names are kept for ${num(s.retentionDays)} days${s.dayFull ? '. Today\'s log limit is reached: new entries are only counted.' : ''}`;
   }
   checkStatus() { this.checked = Date.now(); this.p.getStatus().then((s) => { this.status = s; }).catch(() => undefined).then(() => this.drawStatus()); }
 

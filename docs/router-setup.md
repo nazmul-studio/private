@@ -5,7 +5,7 @@ The files are in `router/`. You run the installer yourself; the vault never conn
 
 ## How it works
 - The router sends what it saw to the vault every 10 seconds (`POST /api/monitor/router/sync`) and gets the rules back in the answer. It is behind CGNAT, so it always makes the connection itself.
-- **Logging:** `tcpdump-mini` listens on `br-lan`, but only to the first packets of a connection. `capture.uc` reads the site name from them: TLS server name (HTTPS), `Host` header (HTTP). For QUIC the name is encrypted, so the server's IP address is shown.
+- **Logging:** `tcpdump-mini` listens on `br-lan`, but only to the first packets of a connection. `capture.uc` reads the site name from them: TLS server name (HTTPS), `Host` header (HTTP). For QUIC the name is encrypted: the entry gets the name that the same device used over HTTPS for the same server address (seen earlier, or up to 5 seconds later), otherwise the server's IP address is shown.
 - **Blocking:** `sync.uc` writes the rules into the firewall. nftables does ports, addresses, VPN handshakes and "internet off". nftables cannot search for text, so site names are matched by the `string` match of `iptables-nft`.
 - DNS is not used for logging or blocking, and dnsmasq query logging is switched off.
 - The app name (YouTube, TikTok, ...) is worked out from the site name with the list in `public/assets/monitor/apps.js`.
@@ -60,7 +60,7 @@ The installer
 4. switches flow offloading off (offloaded traffic skips the firewall) and DNS query logging off,
 5. adds a cron line for the address lists and starts the service.
 
-It ends with "Done". If a download fails it stops; run it again, that is safe. The Router Monitor header in the vault then says "Router agent: connected".
+It ends with "Done". If a download fails it stops; run it again, that is safe. The logo in the Router Monitor header then turns green and says "Connected".
 
 ## 4. First use
 1. Router Monitor -> Devices & users: check the names. They come from Network Control. "Edit name" stores a separate name for this section and does not change billing.

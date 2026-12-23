@@ -74,6 +74,22 @@ function write(t, mac, ip, host, proto) {
 	f.write(join('\t', [ t, mac, ip, host, proto, rule ]) + '\n'); f.close();
 }
 
+// The name inside QUIC is encrypted. A device that is refused QUIC opens the same server again over HTTPS, where the name can be read, so a QUIC
+// entry waits a few seconds for that name. Only names seen from the same device count: one server address can hold many sites.
+const WAIT = 5000;
+let names = {}, known = 0, held = [];
+function learn(ip, dst, name) {
+	let k = ip + ' ' + dst;
+	if (!(k in names) && ++known > 1000) { names = {}; known = 1; }
+	names[k] = name;
+}
+function release(now) {
+	while (length(held) && (held[0][0] + WAIT < now || length(held) > 300)) {
+		let h = shift(held);
+		write(h[0], h[1], h[2], names[h[2] + ' ' + h[3]] ?? h[3], 'q');
+	}
+}
+
 let halves = {}, count = 0; // ClientHellos waiting for their second packet
 function tcp(t, mac, ip, dst, s, p, end) {
 	let port = u16(s, p + 2), data = p + ((ord(s, p + 12) >> 4) << 2);
@@ -92,6 +108,7 @@ function tcp(t, mac, ip, dst, s, p, end) {
 		halves[key] = { d, next: (seq + (end - data)) & 0xffffffff }; count++;
 		return;
 	}
+	if (name) learn(ip, dst, name);
 	write(t, mac, ip, name || dst, 's');
 }
 
@@ -109,6 +126,8 @@ while (true) {
 	let l = 14 + ((ord(s, 14) & 15) << 2), end = min(n, 14 + u16(s, 16)), ip = ip4(s, 26), dst = ip4(s, 30);
 	if (!local(ip) || local(dst)) continue; // only from the home network to the internet
 	let t = u32(h, 0) * 1000 + u32(h, 4) / 1000, mac = sprintf('%02x:%02x:%02x:%02x:%02x:%02x', ord(s, 6), ord(s, 7), ord(s, 8), ord(s, 9), ord(s, 10), ord(s, 11));
-	if (ord(s, 23) == 17) write(t, mac, ip, dst, 'q'); else tcp(t, mac, ip, dst, s, l, end);
+	if (ord(s, 23) == 17) push(held, [ t, mac, ip, dst ]); else tcp(t, mac, ip, dst, s, l, end);
+	release(t);
 }
 p.close(); exit(1); // procd starts it again
+// capture.uc v2

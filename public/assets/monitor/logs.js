@@ -1,5 +1,6 @@
 // Live Logs tab: filters, live stream, virtual list (only the visible rows are in the page) and CSV export. Newest entry on top.
 import { APPS, CATEGORIES, appById, categoryName } from './apps.js';
+import { rootDomain } from './domains.js';
 import { protectionLabel, toCsv } from './rules.js';
 import { clock, day, errText, esc, num, toast, when } from './ui.js';
 
@@ -118,10 +119,11 @@ export class LogView {
   row(e) {
     const el = document.createElement('div'); el.className = 'rm-tr'; el.setAttribute('role', 'row');
     const app = appById(e.app), ip = /^[\d.]+$|:/.test(e.domain), blocked = e.action === 'blocked', why = blocked ? reason(e.ruleId) : '', c = (k, html, title = '') => `<span role="cell" class="rm-c-${k}" ${title ? `title="${esc(title)}"` : ''}>${html}</span>`;
+    const root = ip ? e.domain : rootDomain(e.domain), full = root !== e.domain && e.domain !== `www.${root}`; // main domain first, the full host name small behind it
     const chip = (a, label, aria) => `<button type="button" class="pv-chip" data-l="${a}" data-id="${esc(e.id)}" aria-label="${esc(aria)}">${label}</button>`;
     el.innerHTML = c('time', `<time datetime="${new Date(e.timestamp).toISOString()}">${esc(when(e.timestamp))}</time>`, `${day(e.timestamp)}, ${clock(e.timestamp)}`)
       + c('user', e.userName ? esc(e.userName) : '<i>No name</i>', e.userName ?? '') + c('ip', esc(e.deviceIp)) + c('mac', esc(e.mac))
-      + c('domain', esc(e.domain) + (e.hits > 1 ? ` <small>×${num(e.hits)}</small>` : ''), ip ? `${e.domain} (server address: this connection hides the site name)` : e.domain)
+      + c('domain', esc(root) + (e.hits > 1 ? ` <small>×${num(e.hits)}</small>` : '') + (full ? ` <small>${esc(e.domain)}</small>` : ''), ip ? `${e.domain} (server address: this connection hides the site name)` : e.protocol === 'QUIC' ? `${e.domain} (name from this device's HTTPS connection to the same server)` : e.domain)
       + c('app', app ? `${esc(app.name)} <small>${esc(categoryName(e.category))}</small>` : '<i>Other</i>', app ? `${app.name}, ${categoryName(e.category)}` : '') + c('proto', esc(e.protocol))
       + c('act', `<b class="${blocked ? 'rm-bad' : 'rm-ok'}">${blocked ? 'Blocked' : 'Allowed'}</b>${why ? ` <small>${esc(why)}</small>` : ''}`, why)
       + c('btn', blocked && /^\d+$/.test(e.ruleId ?? '') ? chip('unblock', 'Unblock', `Unblock ${e.domain}`) : blocked ? '' : (ip ? '' : chip('domain', 'Domain', `Block domain ${e.domain}`)) + (app && app.category !== 'vpn' ? chip('app', 'App', `Block app ${app.name}`) : ''));

@@ -1,8 +1,12 @@
 /* Router Monitor. Reuses the nc-* parts from net.css and the pv-* controls; only the log table, charts and rows are new (rm-*). Theme variables only. */
 .rm{max-width:1280px}
 .rm p,.rm h3{margin:0}
-.rm-notice{padding:10px 14px;border:1px solid var(--ln);border-radius:14px;background:rgba(255,255,255,.08);font-size:13px}
-.rm-notice span{font-weight:700}
+.rm-brand{display:flex;align-items:center;gap:14px;min-width:0}
+.rm-logo{flex:none;display:grid;place-items:center;width:50px;height:50px;border-radius:15px;border:1px solid currentColor;background:rgba(255,255,255,.06)}
+.rm-logo svg{width:28px;height:28px}
+.rm-logo,.rm-state{color:var(--bad)}.on>.rm-logo,.on .rm-state{color:var(--ok)}
+.rm-state{font-size:14px;font-weight:700}
+.on .rm-cut{display:none}
 .rm-ok{color:var(--ok)}.rm-bad{color:var(--bad)}.rm-warn{color:#ffe0a8}
 .rm-err{color:var(--bad);font-size:13px;margin:0}
 .rm-brk{overflow-wrap:anywhere}
