@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // The panel was designed as a demo; these labels are swapped now that it saves for real.
 const LABELS: [string, string][] = [
+  ['import { Dashboard, ProjectsPage', 'import { Dashboard } from "./dashboard";\nimport { ProjectsPage'],
   ["Standalone demo · sample data · changes reset on reload", "Connected to your website. Upload new images in the vault."],
   ["Apply demo", "Save"],
   ["Demo changes applied for this session only.", "Saving…"],

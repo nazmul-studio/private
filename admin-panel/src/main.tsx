@@ -7,7 +7,7 @@ import { NAV, NAV_ITEMS, type SectionId } from "@/components/panel/nav";
 import "./styles.css";
 
 // Only what really saves to the website is shown; the rest of the design stays in the code until it is connected.
-const PAGES = ["projects", "messages", "home", "about", "design"];
+const PAGES = ["dashboard", "projects", "messages", "home", "about", "design"];
 const FIELDS = ["home.hero.name", "home.hero.profession", "home.hero.subtitle", "home.hero.location", "home.hero.description", "home.hero.profile",
   "about.heading", "about.intro", "about.description", "about.services", "about.image",
   "design.background", "design.text", "design.font", "design.fontPrimary", "design.fontSecondary", "design.css"];
@@ -35,7 +35,7 @@ Object.assign(DEFAULTS, {
 
 function App() {
   const start = location.hash.slice(1);
-  const [section, setSection] = useState<SectionId>(PAGES.includes(start) ? (start as SectionId) : "projects");
+  const [section, setSection] = useState<SectionId>(PAGES.includes(start) ? (start as SectionId) : "dashboard");
   return <>
     <style>{`[aria-label="View notifications"]{display:none}`}</style>
     <PanelApp section={section} onSection={(next) => { location.hash = next; setSection(next); }} />
