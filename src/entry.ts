@@ -2,14 +2,15 @@
 //  - every /api/ response that is a sign-in, a failed attempt or a blocked request is written to the append-only access_logs table
 //  - GET /api/security/access-log returns the records, but only for a valid signed-in session
 //  - /api/net/router/* is called by the OpenWrt router with its own router key (no session); /api/net/* (Network Control) needs gate() like the rest
-//  - /api/cards/* (Card Vault), /api/dns/* (NextDNS) and /api/private-ai/* (Private AI, Qwen) are handled by cards.ts / nextdns.ts / qwenchat.js,
+//  - /api/monitor/router/sync is called by the router with the same key (no session); /api/monitor/* (Router Monitor) needs gate() too
+//  - /api/cards/* (Card Vault) and /api/private-ai/* (Private AI, Qwen) are handled by cards.ts / qwenchat.js,
 //    but only after gate() confirmed a valid session (idle/absolute expiry, lockdown, maintenance hold) and, for every non-GET request, the Origin and the CSRF token
 //  - the passkey step at sign-in is OPTIONAL: password + secret code (then the emailed code) are enough, and a visitor who has a passkey can still use it.
 //    Set the Worker variable PASSKEY_REQUIRED to "true" to make a registered passkey mandatory again.
 import worker from "./index";
 import { classify, record, list } from "./accesslog";
 import { handleCards, cardsCleanup } from "./cards";
-import { handleDns } from "./nextdns";
+import { handleMonitor, handleMonitorRouter, monitorCleanup } from "./monitor";
 import { handleNet, handleNetRouter } from "./netcontrol";
 import { handleOffline, withOffline } from "./netoffline";
 import { handleLimits, withSpeed } from "./netspeed";
@@ -62,6 +63,7 @@ export default {
   async scheduled(e: ScheduledController, env: Env): Promise<void> {
     await worker.scheduled(e, env);
     await cardsCleanup(env).catch((x) => console.error("cards_cleanup_failed", (x as Error).message)); // best effort, never blocks the main cleanup
+    await monitorCleanup(env).catch((x) => console.error("monitor_cleanup_failed", (x as Error).message));
   },
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url), p = url.pathname, m = req.method;
@@ -88,10 +90,14 @@ export default {
       }
       catch (e) { console.error("net_error", (e as Error).message); return deny("server_error", 500); }
     }
-    if (p === "/api/dns" || p.startsWith("/api/dns/")) {
+    if (p === "/api/monitor/router/sync") {
+      try { return await handleMonitorRouter(req, env); }
+      catch (e) { console.error("monitor_router_error", (e as Error).message); return deny("server_error", 500); }
+    }
+    if (p.startsWith("/api/monitor/")) {
       const g = await gate(req, env, ctx); if (g instanceof Response) return g;
-      try { return await handleDns(req, env, g); }
-      catch (e) { console.error("dns_error", (e as Error).message); return deny("server_error", 500); } // never echo details (could contain request data)
+      try { return await handleMonitor(req, env, g); }
+      catch (e) { console.error("monitor_error", (e as Error).message); return deny("server_error", 500); }
     }
     if (p === "/api/private-ai" || p.startsWith("/api/private-ai/")) {
       const g = await gate(req, env, ctx); if (g instanceof Response) return g;

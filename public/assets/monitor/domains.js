@@ -1,16 +1,17 @@
-// Pure helpers for the NextDNS Control Center (no DOM, no network) so they can be unit-tested with node --test.
-// extractDomains: picks valid domain names out of any pasted text (lists, URLs, wildcards, messy prose).
+// Pure domain helpers for the Router Monitor (no DOM, no network) so they can be unit-tested with node --test.
+// extractDomains: picks valid domain names out of any pasted text (lists, URLs, wildcards, messy prose). With wild=true, "*.example.com" keeps its "*.".
 // rootDomain: the registrable ("main") domain of a host name, e.g. cdn.example.co.uk -> example.co.uk.
-export const MAX_BULK = 300;
+export const MAX_BULK = 50;
 const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const SPLIT = /[\s,;|]+/;
 const LEAD = /^[\s"'`(\[{<*\u2022\u2013\u2014\u00b7-]+/;
 const TRAIL = /[\s"'`)\]}>.,;:!?]+$/;
 
-export function extractDomains(text) {
+export function extractDomains(text, wild = false) {
   const domains = [], seen = new Set();
   let ignored = 0, duplicates = 0, truncated = false;
   for (let tok of String(text ?? "").split(SPLIT)) {
+    const star = wild && /^[^a-z0-9]*\*\./i.test(tok) ? "*." : "";
     tok = tok.replace(LEAD, "").replace(TRAIL, "").replace(/^\.+/, "");
     if (!tok) continue;
     let host;
@@ -18,6 +19,7 @@ export function extractDomains(text) {
     host = host.replace(/\.$/, "").replace(/^www\./, "");
     const tld = host.slice(host.lastIndexOf(".") + 1);
     if (!DOMAIN.test(host) || tld.length < 2 || !/[a-z]/.test(tld)) { ignored++; continue; }
+    host = star + host;
     if (seen.has(host)) { duplicates++; continue; }
     if (domains.length >= MAX_BULK) { truncated = true; break; }
     seen.add(host); domains.push(host);

@@ -1,0 +1,43 @@
+# Router Monitor: firewall base. sync.uc loads this file and fills the empty chains (rules, protect, dns) from the policy of the vault.
+# Own table, so fw4 and the Network Control tables (netctl, netctl_off, netctl_speed) are not touched. %LAN% is replaced by sync.uc.
+table inet rmon {
+	# Bytes per device since it was first seen
+	set up   { type ether_addr; flags dynamic, timeout; timeout 1d; size 1024; counter; }
+	set down { type ipv4_addr;  flags dynamic, timeout; timeout 1d; size 1024; counter; }
+	# Refused connections: device . reason . destination. The reason is a number, see KINDS in sync.uc
+	set try  { type ether_addr . mark . ipv4_addr; flags dynamic, timeout; timeout 10m; size 2048; counter; }
+	# Devices with an "internet off" rule
+	set off  { type ether_addr; }
+	# Address lists, filled by lists.sh. vpn4 holds /24 networks (x.x.x.0): an interval set of 11,000 ranges needs 16 MB of RAM to load
+	set vpn4 { type ipv4_addr; }
+	set tor4 { type ipv4_addr; }
+	set doh4 { type ipv4_addr; }
+
+	chain refuse {
+		meta l4proto tcp reject with tcp reset
+		reject with icmpx port-unreachable
+	}
+	chain hit {
+		meta nfproto ipv4 update @try { ether saddr . meta mark . ip daddr }
+		goto refuse
+	}
+	chain rules { }
+	chain protect { }
+
+	# Before the Network Control tables (-5): what is refused here is never counted there.
+	chain forward {
+		type filter hook forward priority -8; policy accept;
+		iifname "%LAN%" ether saddr @off goto refuse
+		iifname "%LAN%" jump rules
+		iifname "%LAN%" jump protect
+	}
+	# After all other tables: only traffic that really passed is counted.
+	chain count {
+		type filter hook forward priority 10; policy accept;
+		iifname "%LAN%" update @up { ether saddr }
+		oifname "%LAN%" meta nfproto ipv4 update @down { ip daddr }
+	}
+	chain dns {
+		type nat hook prerouting priority -100; policy accept;
+	}
+}

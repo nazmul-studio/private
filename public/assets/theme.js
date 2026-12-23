@@ -32,11 +32,10 @@
     delete: ['trash', 'Delete'], 'delete forever': ['trash', 'Delete forever'], rename: ['edit', 'Rename'], edit: ['edit', 'Edit'], archive: ['archive', 'Archive'],
     'sign out': ['logout', 'Sign out'], unlock: ['unlock', 'Unlock'], 'lock vault': ['lock', 'Lock vault'], cancel: ['x', 'Cancel'], close: ['x', 'Close'],
     block: ['ban', 'Block'], allow: ['check', 'Allow'], add: ['plus', 'Add'], apply: ['check', 'Apply'], resume: ['play', 'Resume'], discard: ['x', 'Discard'],
-    'start stream': ['play', 'Start stream'], 'stop stream': ['stop', 'Stop stream'], 'download logs': ['download', 'Download logs'], 'clear all logs': ['trash', 'Clear all logs'],
     'hide details': ['eyeoff', 'Hide details'], 'reveal sensitive details': ['eye', 'Reveal details'], 'analyse photos': ['sparkle', 'Analyse photos'], 'retry failed': ['rotate', 'Retry failed'],
     'new album': ['plus', 'New album'], 'new folder': ['plus', 'New folder'],
   };
-  const SKIP = '[data-ff],[data-tab],[data-a="nav"],[data-a="acc"],[data-a="tf"],[data-act="tab"],.nav-btn,.pv-sw,.vx-chk';
+  const SKIP = '[data-ff],[data-tab],[data-act="tab"],.nav-btn,.pv-sw,.vx-chk';
   const scan = () => {
     document.querySelectorAll('button, a.pv-icon').forEach((b) => {
       if (b.matches(SKIP)) return;
@@ -48,7 +47,7 @@
       if (!b.title) b.title = m[1]; b.setAttribute('aria-label', m[1]); b.classList.add('pv-ib');
     });
     // navigation buttons with a text label keep it as a tooltip too
-    document.querySelectorAll('[data-a="nav"],[data-act="tab"]').forEach((b) => { if (!b.title) { const t = b.textContent.trim(); if (t) b.title = t; } });
+    document.querySelectorAll('[data-act="tab"]').forEach((b) => { if (!b.title) { const t = b.textContent.trim(); if (t) b.title = t; } });
     document.querySelectorAll('.nb').forEach((e) => { const z = e.textContent.trim() === '' || e.textContent.trim() === '0'; if (e.hidden !== z) e.hidden = z; });
   };
   let q = false;

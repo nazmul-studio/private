@@ -1,9 +1,9 @@
 import { LIMITS, FILE_MIME, ext, categoryOfName, sizeMessage, planParts, cleanName } from "/assets/limits.js";
 import { randomB64, deriveKey, encryptBlob, decryptBuffer, encryptText, decryptText, makeVerifier, checkVerifier } from "/assets/e2ee.js";
 import { createGlobe } from "/assets/globe.js";
-import { initDnsControlCenter } from "/assets/dns/control-center.js";
 import { initCardVault } from "/assets/cards/card-vault.js";
 import { initNetworkControl } from "/assets/net/network.js";
+import { initRouterMonitor } from "/assets/monitor/monitor.js";
 import { initPrivateAI } from "/assets/ai/private-ai.js";
 { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/assets/vault-extra.css"; document.head.appendChild(l); } // access-log and rename-field styles (same-origin, allowed by the CSP)
 const $ = (i) => document.getElementById(i);
@@ -207,16 +207,16 @@ async function render() {
   document.querySelectorAll(".nav-btn").forEach((b) => { b.classList.remove(...ACTIVE); b.classList.add("text-slate-400"); });
   const ab = $("nav-" + tab); ab.classList.add(...ACTIVE); ab.classList.remove("text-slate-400");
   document.title = (tab[0].toUpperCase() + tab.slice(1)) + " | private";
-  for (const v of ["overview", "files", "media", "page", "dns", "cards", "net", "ai"]) $("view-" + v)?.classList.add("hidden");
+  for (const v of ["overview", "files", "media", "page", "monitor", "cards", "net", "ai"]) $("view-" + v)?.classList.add("hidden");
   ctx = ""; $("media-back").classList.add("hidden"); $("trash-actions").classList.add("hidden");
   sel.clear(); selMode = false; updateSelBar();
   toggleSidebar(false);
   if (tab === "overview") { $("view-overview").classList.remove("hidden"); $("resume-slot").innerHTML = ""; await renderOverview(); }
-  else if (tab === "dns") {
-    const vd = $("view-dns");
-    if (vd) {
-      vd.classList.remove("hidden");
-      initDnsControlCenter(vd);
+  else if (tab === "monitor") {
+    const vm = $("view-monitor");
+    if (vm) {
+      vm.classList.remove("hidden");
+      initRouterMonitor(vm);
     }
   }
   else if (tab === "cards") {
