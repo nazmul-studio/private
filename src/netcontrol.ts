@@ -46,7 +46,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS net_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
 ];
 let schemaOk = false;
-async function ensureSchema(env: Env) {
+export async function ensureSchema(env: Env) {
   if (schemaOk) return;
   try { await env.DB.prepare("SELECT 1 FROM net_kv LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
   await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
@@ -54,7 +54,7 @@ async function ensureSchema(env: Env) {
 }
 // extend_until (extra time given by hand) was added after 0011; add the column on first use so no migration has to be run.
 let extOk = false;
-async function ensureExtend(env: Env) {
+export async function ensureExtend(env: Env) {
   if (extOk) return;
   try { await env.DB.prepare("SELECT extend_until FROM net_customers LIMIT 1").first(); }
   catch { await env.DB.prepare("ALTER TABLE net_customers ADD COLUMN extend_until INTEGER").run().catch(() => undefined); }
@@ -62,10 +62,10 @@ async function ensureExtend(env: Env) {
 }
 
 type DevRow = { mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number; extend_until: number | null };
-const devRows = async (env: Env): Promise<DevRow[]> => (await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block, c.extend_until FROM net_devices d JOIN net_customers c ON c.id=d.customer_id ORDER BY d.mac").all()).results as DevRow[];
+export const devRows = async (env: Env): Promise<DevRow[]> => (await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block, c.extend_until FROM net_devices d JOIN net_customers c ON c.id=d.customer_id ORDER BY d.mac").all()).results as DevRow[];
 
 // Every MAC that must not get internet right now (same rule as customerStatus, including extra time).
-const blockedMacs = (rows: DevRow[], now: number, dueDay: number): string[] => rows.filter((r) => customerStatus(r, now, dueDay).blocked).map((r) => r.mac);
+export const blockedMacs = (rows: DevRow[], now: number, dueDay: number): string[] => rows.filter((r) => customerStatus(r, now, dueDay).blocked).map((r) => r.mac);
 
 // Lines for the router's Bangla pages. All text is HTML-escaped and free of "|", ";" and newlines.
 // "D mac|name|total|behind|fee|month list|status|off text" per blocked device (bill page),

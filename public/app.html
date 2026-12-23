@@ -6,8 +6,10 @@
   <title>Overview | private</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/extra.css">
   <link rel="stylesheet" href="/assets/theme.css">
   <link rel="stylesheet" href="/assets/net/net.css">
+  <link rel="stylesheet" href="/assets/monitor/monitor.css">
 </head>
 <body class="min-h-screen flex flex-col antialiased">
 
@@ -34,8 +36,8 @@
         <button data-tab="overview" id="nav-overview" title="Overview" aria-label="Overview" class="nav-btn">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
         </button>
-        <button data-tab="dns" id="nav-dns" title="DNS control" aria-label="DNS control" class="nav-btn">
-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
+        <button data-tab="monitor" id="nav-monitor" title="Router monitor" aria-label="Router monitor" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="2" y="14" width="20" height="7" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M6 17.5h.01M10 17.5h.01M2 8h4l2.5-5 4 8L15 8h7" /></svg>
         </button>
         <button data-tab="net" id="nav-net" title="Network control" aria-label="Network control" class="nav-btn">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.55a11 11 0 0114 0M8.5 16.05a6 6 0 017 0M2 8.82a15 15 0 0120 0M12 20h.01" /></svg>
@@ -331,7 +333,7 @@
         </div>
 
       <div id="view-page" class="hidden space-y-5"></div>
-      <div id="view-dns" class="hidden space-y-5 view-active-animate"></div>
+      <div id="view-monitor" class="hidden view-active-animate"></div>
       <div id="view-cards" class="hidden space-y-5 view-active-animate"></div>
       <div id="view-net" class="hidden view-active-animate"></div>
       <div id="view-ai" class="hidden view-active-animate"></div>

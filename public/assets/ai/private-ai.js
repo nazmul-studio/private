@@ -1,7 +1,7 @@
 /**
  * PRIVATE AI — module controller (frontend only).
  *
- * Mounted by app.js like Card Vault and DNS: initPrivateAI(document.getElementById('view-ai')).
+ * Mounted by app.js like Card Vault: initPrivateAI(document.getElementById('view-ai')).
  * Routes live under the existing hash router: #ai, #ai/chat, #ai/chat/<id>, #ai/conversations, #ai/personalities, #ai/rules, #ai/model, #ai/privacy, #ai/usage.
  *
  * Honesty rules built in:

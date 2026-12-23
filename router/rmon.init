@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+# Router Monitor service: capture.uc reads site names, the loop runs sync.uc every INTERVAL seconds (/etc/rmon/config).
+START=99
+USE_PROCD=1
+H=/usr/share/rmon
+
+start_service() {
+  INTERVAL=10; [ -f /etc/rmon/config ] && . /etc/rmon/config
+  mkdir -p /tmp/rmon; chmod 700 /tmp/rmon
+  procd_open_instance capture
+  procd_set_param command /usr/bin/ucode "$H/capture.uc"
+  procd_set_param respawn 0 10 0
+  procd_close_instance
+  procd_open_instance sync
+  procd_set_param command /bin/sh -c "while :; do /usr/bin/ucode $H/sync.uc; sleep ${INTERVAL:-10}; done"
+  procd_set_param respawn 0 10 0
+  procd_close_instance
+}
+# "stop" removes every rule of the Router Monitor: nothing is blocked and nothing is logged until the next start.
+service_stopped() {
+  killall tcpdump 2>/dev/null
+  nft delete table inet rmon 2>/dev/null
+  for t in iptables-nft ip6tables-nft; do
+    command -v $t >/dev/null || continue
+    $t -S FORWARD 2>/dev/null | grep -- '-j rmon$' | sed 's/^-A/-D/' | while read -r l; do $t $l; done
+    for c in $($t -S 2>/dev/null | sed -n 's/^-N \(rmon.*\)/\1/p'); do $t -F "$c"; done
+    for c in $($t -S 2>/dev/null | sed -n 's/^-N \(rmon.*\)/\1/p'); do $t -X "$c" 2>/dev/null; done
+    $t -X rmon_no 2>/dev/null
+  done
+  rm -f /tmp/rmon/state.json /tmp/rmon/active.json /tmp/rmon/lists.ok
+}

@@ -1,5 +1,5 @@
 // Private AI backend (/api/private-ai/*), Qwen on Cloudflare Workers AI.
-// Mounted from entry.ts AFTER gate() has validated the session, lockdown/hold state, Origin and CSRF (same as Card Vault and DNS).
+// Mounted from entry.ts AFTER gate() has validated the session, lockdown/hold state, Origin and CSRF (same as Card Vault).
 // Stateless by design: no conversation, message, setting or memory is written anywhere (no D1 table, no R2 object, no KV).
 // The browser sends the recent conversation with each request; the system prompt is built here; message text is never logged.
 import { LIMITS, DEFAULT_PARAMS, DEFAULT_PERSONALITY, resolveModel, resolveEffort, validateChat, selectContext, buildSystemPrompt, sseEvent, ThinkFilter, parseModelStream, mapAiError, isInvalidInputError } from "./qwenpolicy.js";

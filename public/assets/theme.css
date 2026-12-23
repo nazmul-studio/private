@@ -1,4 +1,4 @@
-/* PRIVATE THEME: the login screen's frosted-glass, monochrome look applied to the whole app (gallery, files, Card Vault, NextDNS, settings).
+/* PRIVATE THEME: the login screen's frosted-glass, monochrome look applied to the whole app (gallery, files, Card Vault, Network Control, settings).
    Loaded after style.css. Tailwind utility classes and the app's own JS toggle classes at run time, so this file re-skins those classes
    with !important instead of changing the markup of every page. Same-origin file only (CSP: style-src 'self'). */
 :root{--g1:rgba(255,255,255,.10);--g2:rgba(255,255,255,.035);--ln:rgba(255,255,255,.16);--mu:rgba(255,255,255,.62);--ok:#8be0b0;--bad:#ffb4b4}
@@ -32,13 +32,11 @@ body{color:#fff;font-family:"Urbanist","Gilroy","Poppins","Inter",system-ui,-app
 .text-emerald-400,[class*="text-[#20C982]"]{color:var(--ok)!important}
 .text-rose-200,.text-rose-300,.text-rose-400,[class*="text-[#ED727C]"]{color:var(--bad)!important}
 [class*="text-[#F2AD45]"]{color:#ffe0a8!important}
-.pv-tint-ok{background:rgba(139,224,176,.12)!important;border-color:rgba(139,224,176,.35)!important;color:var(--ok)!important}
-.pv-tint-bad{background:rgba(255,72,72,.14)!important;border-color:rgba(255,130,130,.4)!important;color:var(--bad)!important}
 .pv-tint-warn{background:rgba(255,224,168,.1)!important;border-color:rgba(255,224,168,.35)!important;color:#ffe0a8!important}
 
 /* inputs: pill fields like the login screen */
 input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),select,textarea{background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.04))!important;border:1px solid var(--ln)!important;border-radius:999px!important;color:#fff!important;font-size:12.5px!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)!important}
-textarea,.pv-bulk{border-radius:18px!important}
+textarea{border-radius:18px!important}
 input::placeholder,textarea::placeholder{color:rgba(255,255,255,.42)!important}
 input:focus,select:focus,textarea:focus{border-color:rgba(255,255,255,.6)!important;outline:0!important}
 select option{background:#161617;color:#fff}
@@ -89,7 +87,7 @@ header.glass-card{border-radius:0!important;border-width:0 0 1px 0!important;hei
 .pv-tiny{display:inline-flex;align-items:center;gap:6px;color:var(--mu)}
 .pv-tiny svg{width:14px;height:14px}
 [id^="gauge-"][id$="-sub"],#map-idle-sub,#storage-chip,#status-chip,#traffic-peak{display:none!important}
-.vx-note,#view-dns p[class*="text-[10px]"],#view-dns p[class*="text-[11px]"],#view-cards p[class*="text-[11px]"],#view-cards p[class*="text-[10px]"]{display:none!important}
+.vx-note,#view-cards p[class*="text-[11px]"],#view-cards p[class*="text-[10px]"]{display:none!important}
 #search-note.vx-note:not(.hidden){display:block!important}
 
 /* gauges, charts, bars: white on glass */
@@ -113,10 +111,5 @@ circle[stroke="#0b132b"],circle[stroke="#0a1228"]{stroke:rgba(255,255,255,.12)!i
 #lb-desc,.vx-desc{color:rgba(255,255,255,.8)!important}
 #toast{border-radius:999px!important;border-color:rgba(255,255,255,.3)!important}
 
-/* Card Vault and NextDNS pages use their own hex colours: soften them too */
-#view-dns [class*="bg-[#3985FF]"]:not(button),#view-cards [class*="bg-[#3985FF]"]:not(button){background:rgba(255,255,255,.85)!important}
-#view-dns .w-52{width:3.5rem!important}
-#view-dns aside [data-a="nav"]>span:last-child{display:none}
-#view-dns aside [data-a="nav"]{justify-content:center;padding:8px!important}
-#view-dns aside .grid-cols-3 button{font-size:9px!important;padding:3px 0!important}
-#view-dns aside>div:last-child,#view-dns aside .font-mono.text-\[10px\]{display:none}
+/* Card Vault uses its own hex colours: soften them too */
+#view-cards [class*="bg-[#3985FF]"]:not(button){background:rgba(255,255,255,.85)!important}

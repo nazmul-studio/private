@@ -1,5 +1,5 @@
 import test from "node:test"; import assert from "node:assert/strict";
-import { extractDomains, rootDomain, MAX_BULK } from "../public/assets/dns/domains.js";
+import { extractDomains, rootDomain, MAX_BULK } from "../public/assets/monitor/domains.js";
 test("extractDomains picks domains out of messy text", () => {
   const r = extractDomains("terabox.com\nhttps://www.1024terabox.com/s/abc, *.Mirrobox.com ; nephobox.com:8080/x\n- freeterabox.com\n(garena.com)\n1.2.3.4\nhello world\nterabox.com");
   assert.deepEqual(r.domains, ["terabox.com", "1024terabox.com", "mirrobox.com", "nephobox.com", "freeterabox.com", "garena.com"]);

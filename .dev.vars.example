@@ -22,10 +22,10 @@ R2_SECRET_ACCESS_KEY=your-r2-secret-access-key
 # If unset, SETUP_TOKEN is used. Changing it only changes how new log entries are hashed.
 AUDIT_SALT=any-long-random-string
 
-# NextDNS Control Center (two independent accounts). See docs/NEXTDNS.md.
-# API keys are secrets. Profile IDs are identifiers (4-16 letters/digits); set them as vars or secrets in the dashboard.
-# Without a pair, that router shows "not configured" and the rest of the site is unaffected.
-NEXTDNS_API_KEY_R1=your-nextdns-api-key-router-01
-NEXTDNS_PROFILE_R1=abc123
-NEXTDNS_API_KEY_R2=your-nextdns-api-key-router-02
-NEXTDNS_PROFILE_R2=def456
+# Router Monitor (not secrets; production values are in "vars" in wrangler.jsonc). See docs/router-setup.md
+# mock = demo data made in the browser, http = real data from the router
+ROUTER_MONITOR_PROVIDER=mock
+# Days the traffic log is kept (1 to 365)
+MONITOR_RETENTION_DAYS=30
+# Log entries stored per day; above it only the totals are counted. Protects the free D1 write and storage limits
+MONITOR_DAILY_LIMIT=40000

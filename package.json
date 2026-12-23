@@ -7,7 +7,7 @@
     "build": "npm run build:site && wrangler deploy --dry-run --outdir dist",
     "deploy": "npm run build:site && wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/limits.test.mjs tests/security.test.mjs tests/search.test.mjs tests/globe.test.mjs tests/mailtemplate.test.mjs tests/e2ee.test.mjs tests/webauthn.test.mjs tests/cardcrypto.test.mjs tests/cardpolicy.test.mjs tests/dnspolicy.test.mjs tests/qwenpolicy.test.mjs tests/qwenchat.test.mjs tests/netpolicy.test.mjs",
+    "test": "node --test tests/limits.test.mjs tests/security.test.mjs tests/search.test.mjs tests/globe.test.mjs tests/mailtemplate.test.mjs tests/e2ee.test.mjs tests/webauthn.test.mjs tests/cardcrypto.test.mjs tests/cardpolicy.test.mjs tests/domains.test.mjs tests/qwenpolicy.test.mjs tests/qwenchat.test.mjs tests/netpolicy.test.mjs tests/monitor.test.mjs tests/monitorpolicy.test.mjs",
     "migrate": "wrangler d1 migrations apply private --remote",
     "migrate:local": "wrangler d1 migrations apply private --local",
     "build:css": "node tools/build-css.mjs"
