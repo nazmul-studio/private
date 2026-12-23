@@ -24,6 +24,8 @@ const LABELS: [string, string][] = [
   ['return <Security />;', 'return <Security />;\n    case "blogs": return <Blogs />;\n    case "responsive": return <Responsive />;\n    case "notifications": return <Notifications />;\n    case "backup": return <Backup />;'],
   ['"settings", "security"];', '"settings", "security", "blogs", "responsive", "notifications", "backup"];'],
   ['public: "image visibility"', 'public: "image visibility", files: "a blog post"'],
+  // Picked images are uploaded to the vault (the design only previewed them in the browser).
+  ['if (file) onChange(URL.createObjectURL(file));', 'if (file) fetch(`/api/upload?name=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "Content-Type": file.type }, body: file }).then(async (r) => { const d = (await r.json()) as { id?: string; error?: string }; if (r.ok) onChange(`/api/thumb/${d.id}`); else alert(d.error ?? "Upload failed"); }).catch(() => alert("Upload failed"));'],
   ["Standalone demo · sample data · changes reset on reload", "Connected to your website. Upload new images in Media."],
   ["Apply demo", "Save"],
   ["Demo changes applied for this session only.", "Saving…"],
