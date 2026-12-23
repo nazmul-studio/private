@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
+import { MenuLinks } from "@/components/site/MenuLinks";
 import { Typed } from "@/components/site/Typed";
 import { SITE } from "@/lib/site";
 
@@ -20,15 +21,7 @@ export function SiteFooter() {
           {SITE.name} · {SITE.city}
         </p>
         <nav className="flex gap-6" aria-label="Footer">
-          <Link to="/" hash="work" className="hover:text-foreground">
-            Work
-          </Link>
-          <Link to="/about" className="hover:text-foreground">
-            About
-          </Link>
-          <Link to="/contact" className="hover:text-foreground">
-            Contact
-          </Link>
+          <MenuLinks list="menu" className="hover:text-foreground" />
         </nav>
       </div>
     </footer>

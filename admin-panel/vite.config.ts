@@ -3,9 +3,11 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 
-// The panel was designed as a demo; these labels are swapped now that it saves for real.
+// The panel was designed as a demo; these swaps plug in the pages and labels that work for real.
 const LABELS: [string, string][] = [
-  ['import { Dashboard, ProjectsPage', 'import { Dashboard } from "./dashboard";\nimport { ProjectsPage'],
+  ['import { Dashboard, ProjectsPage', 'import { Dashboard } from "./dashboard";\nimport { Animation, MenuEditor } from "./extra";\nimport { ProjectsPage'],
+  ['case "dashboard": return <Dashboard />;', 'case "dashboard": return <Dashboard />;\n    case "animation": return <Animation />;\n    case "navigation": return <MenuEditor />;'],
+  ['"typography"];', '"typography", "animation"];'],
   ["Standalone demo · sample data · changes reset on reload", "Connected to your website. Upload new images in the vault."],
   ["Apply demo", "Save"],
   ["Demo changes applied for this session only.", "Saving…"],

@@ -1,7 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useState } from "react";
+
+import { MenuLinks } from "@/components/site/MenuLinks";
 
 const linkClass =
   "block w-fit py-2 text-4xl font-normal tracking-[0.06em] text-foreground/80 uppercase transition-colors duration-300 hover:text-foreground focus-visible:text-foreground focus-visible:outline-hidden sm:text-5xl";
@@ -56,21 +57,7 @@ export function SidePanel() {
           </Dialog.Close>
 
           <nav aria-label="Menu" className="relative my-auto flex flex-col gap-3 pb-16 pl-[22%] sm:gap-4">
-            <Link to="/" onClick={close} className={linkClass}>
-              Home
-            </Link>
-            <Link to="/about" onClick={close} className={linkClass}>
-              About
-            </Link>
-            <Link to="/" hash="work" onClick={close} className={linkClass}>
-              Projects
-            </Link>
-            <Link to="/blogs" onClick={close} className={linkClass}>
-              Blogs
-            </Link>
-            <Link to="/contact" onClick={close} className={linkClass}>
-              Contact
-            </Link>
+            <MenuLinks list="side" className={linkClass} onClick={close} />
           </nav>
         </Dialog.Content>
       </Dialog.Portal>

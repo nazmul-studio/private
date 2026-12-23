@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Mail } from "lucide-react";
 
 import { LocalClock } from "@/components/site/LocalClock";
+import { MenuLinks } from "@/components/site/MenuLinks";
 import { NHMark } from "@/components/site/NHMark";
 import { SidePanel } from "@/components/site/SidePanel";
 import { SITE } from "@/lib/site";
@@ -36,15 +37,7 @@ export function TopBar({ className = "" }: { className?: string }) {
 
       <div className="flex items-center gap-5 md:gap-8">
         <nav className="hidden items-center gap-6 md:flex" aria-label="Main">
-          <Link to="/" hash="work" className={linkClass}>
-            Work
-          </Link>
-          <Link to="/about" className={linkClass}>
-            About
-          </Link>
-          <Link to="/contact" className={linkClass}>
-            Contact
-          </Link>
+          <MenuLinks list="menu" className={linkClass} />
         </nav>
         <Link
           to="/contact"
