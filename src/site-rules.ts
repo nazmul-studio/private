@@ -1,5 +1,6 @@
-// Worker entry (wrangler.jsonc "main"). Applies the admin's SEO, Sections and maintenance settings to the
-// portfolio, adds security headers to the portfolio and admin, and passes everything to portfolio-entry.ts.
+// Worker entry (wrangler.jsonc "main"). Applies the admin's SEO, Sections and maintenance settings,
+// adds security headers to the portfolio and admin, and passes everything to portfolio-entry.ts.
+// Maintenance mode closes the portfolio and the vault. The admin stays open so it can be switched off.
 import base from "./portfolio-entry";
 export { SecurityState } from "./security";
 
@@ -32,6 +33,11 @@ async function rules(env: Env): Promise<Rules> {
   }
 }
 
+function closed(message: string | undefined): Response {
+  const text = escape(message || "The site is being updated. Please come back soon.");
+  return secure(new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Back soon</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:18px system-ui;text-align:center;padding:24px">${text}`, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "3600" } }));
+}
+
 function sectionCss(s: Rules["sections"]): string {
   const css = (s?.hidden ?? []).map((id) => (HIDE[id] ? `${HIDE[id]}{display:none!important}` : ""));
   if (s?.order?.length) css.push("main:has(>#work){display:flex;flex-direction:column}", ...s.order.map((id, i) => (ORDER[id] ? `${ORDER[id]}{order:${i}}` : "")));
@@ -43,14 +49,12 @@ export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { hostname, pathname } = new URL(req.url);
     if (hostname === "admin.itsnazmul.cv") return secure(await base.fetch(req, env, ctx));
+    const r = await rules(env);
+    // Every request to the portfolio and the vault (pages, files and API) is refused while this is on.
+    if (r.settings?.maintenance) return closed(r.settings.message);
     if (!SITE.has(hostname)) return base.fetch(req, env, ctx);
 
     const page = req.method === "GET" && (req.headers.get("Accept") ?? "").includes("text/html");
-    const r = page || req.method === "POST" ? await rules(env) : {};
-    if (r.settings?.maintenance) {
-      const message = escape(r.settings.message || "The site is being updated. Please come back soon.");
-      return secure(new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Back soon</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#000;color:#fff;font:18px system-ui;text-align:center;padding:24px">${message}`, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Retry-After": "3600" } }));
-    }
     const res = secure(await base.fetch(req, env, ctx));
     if (!page || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
 
