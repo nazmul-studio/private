@@ -16,6 +16,8 @@ const HOSTCHARS = /^[a-z0-9_.:-]{1,253}$/; // host names and IP addresses; every
 const RULE = /^(?:\d{1,9}|[a-zA-Z0-9]{1,20})$/;
 const PROTO = { s: "HTTPS", h: "HTTP", q: "QUIC" };
 const KINDS = new Set(PROTECTION_SWITCHES.filter((s) => s.vpn).map((s) => s.id));
+// Advertising and analytics domains: still logged, but left out of the "top sites" list because nobody opens them on purpose.
+const BACKGROUND = new Set(["doubleclick.net", "googleadservices.com", "googlesyndication.com", "app-measurement.com", "app-analytics-services.com", "taboola.com", "pubmatic.com", "smartadserver.com", "indexww.com"]);
 const int = (v, max) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(0, Math.round(Number(v)))) : 0);
 const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
 const ip4 = (v) => (typeof v === "string" && IPV4.test(v) ? v : "");
@@ -60,6 +62,8 @@ const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
 export function addToDay(d, rep, now) {
   const vpn = [...rep.vpn];
   for (const r of rep.log) {
+    // A refused QUIC packet is not a blocked site: the app opens the same server again over HTTPS, which is counted then.
+    if (r[5] === "quic") continue;
     const n = r[6], blocked = r[5] ? 1 : 0, app = r[7] || appOf(r[3])?.id;
     d.req += n; if (blocked) d.blk += n; d.hours[Math.floor(((r[0] + TZ) % DAY) / 3600e3)][blocked] += n; add(d.dom, r[3], n); if (app) add(d.app, app, n);
     // A blocked VPN service counts as an attempt too; the other kinds come from the firewall in rep.vpn.
@@ -77,7 +81,8 @@ export function overview(today, yesterday, total, now) {
   const h = Math.floor((now + TZ) / 3600e3) % 24, base = Math.floor(now / 3600e3);
   const hours = Array.from({ length: 24 }, (_, i) => { const k = h - 23 + i, [allowed, blocked] = (k >= 0 ? today : yesterday).hours[(k + 24) % 24]; return { hour: base - 23 + i, allowed, blocked }; });
   const t = (o) => top(o, 8).map(([name, count]) => ({ name, count })), roots = {};
-  for (const [k, n] of Object.entries(today.dom)) if (!/^[\d.]+$|:/.test(k)) add(roots, rootDomain(k), n); // summed per main domain; server addresses without a name are left out
+  // Summed per main domain; server addresses without a name and ad/analytics domains are left out.
+  for (const [k, n] of Object.entries(today.dom)) if (!/^[\d.]+$|:/.test(k)) { const root = rootDomain(k); if (!BACKGROUND.has(root)) add(roots, root, n); }
   return { activeDevices: Object.values(today.use).filter((u) => now - u[4] < ONLINE_MS).length, totalDevices: total, requestsToday: today.req, blockedToday: today.blk, vpnAttemptsToday: Object.values(today.vpn).reduce((n, v) => n + v[0], 0), topDomains: t(roots), topApps: t(today.app), hours };
 }
 
