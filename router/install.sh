@@ -12,7 +12,7 @@ if [ "$1" = remove ]; then
   [ -x /etc/init.d/rmon ] && { /etc/init.d/rmon stop; /etc/init.d/rmon disable; }
   [ -f /etc/crontabs/root ] && { sed -i '/rmon\/lists.sh/d' /etc/crontabs/root; /etc/init.d/cron restart; }
   rm -rf /etc/init.d/rmon "$H" /etc/rmon /tmp/rmon
-  echo "Removed. The packages stay installed: tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra"
+  echo "Removed. The packages stay installed: tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra zram-swap"
   exit 0
 fi
 
@@ -21,7 +21,7 @@ command -v nft >/dev/null && command -v ucode >/dev/null || { echo "This OpenWrt
 [ -s /etc/netctl/config ] || grep -q '^KEY=' /etc/rmon/config 2>/dev/null || { echo "No router key found. First run the installer from the vault: Network Control -> Router."; exit 1; }
 
 echo "[2/5] Packages (about 0.5 MB)"
-P="tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra"
+P="tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra zram-swap" # zram-swap: compressed swap in RAM
 if command -v apk >/dev/null; then apk update >/dev/null && apk add $P; else opkg update >/dev/null && opkg install $P; fi
 
 echo "[3/5] Files"

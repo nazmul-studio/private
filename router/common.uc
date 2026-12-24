@@ -6,7 +6,7 @@ export const DIR = '/tmp/rmon', CAP = DIR + '/cap', ACTIVE = DIR + '/active.json
 
 // KEY='value' lines. /etc/netctl/config (URL and KEY) is written by the Network Control installer, /etc/rmon/config by install.sh.
 export function config() {
-	let c = { LAN: 'br-lan', INTERVAL: '10', VPN_LIST_WEB: '0' };
+	let c = { LAN: 'br-lan', INTERVAL: '20', VPN_LIST_WEB: '0' };
 	for (let f in [ '/etc/netctl/config', '/etc/rmon/config' ])
 		for (let l in split(readfile(f) ?? '', '\n')) {
 			let m = match(l, /^([A-Z_]+)=['"]?([^'"]*)['"]?$/);

@@ -12,7 +12,7 @@ import { cleanPattern, inSchedule, internetRule, protectionLabel, ruleName } fro
 import { ago, bytes, dialog, empty, errText, esc, failed, loading, num, sw, toast, when } from './ui.js';
 
 const TABS = [['overview', 'Overview'], ['logs', 'Live logs'], ['rules', 'Block rules'], ['vpn', 'VPN protection'], ['devices', 'Devices & users']];
-const REFRESH = { overview: 30e3, vpn: 30e3, devices: 30e3 }, STATUS_MS = 30e3, OFFLINE_MS = 3 * 60e3; // the router reports every 10 seconds, the vault notes it at least once a minute
+const REFRESH = { overview: 30e3, vpn: 30e3, devices: 30e3 }, STATUS_MS = 30e3, OFFLINE_MS = 3 * 60e3; // the router reports every 20 seconds, the vault notes it at least once a minute
 const LOGO = '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 17.5h.01M10 17.5h.01M8.5 10a5 5 0 017 0M5.5 6.5a9.5 9.5 0 0113 0"/><path class="rm-cut" d="M3 3l18 18"/></svg>';
 const AUDIT = { rule_add: 'Rule added', rule_edit: 'Rule changed', rule_delete: 'Rule deleted', protection: 'Protection changed', name: 'Name changed' };
 const LIMITS = ['A VPN that disguises itself as normal HTTPS cannot be recognised every time.', 'A VPN on someone\'s own server (VPS) is not on any list.', 'Mobile data does not pass through this router, so it is not monitored or blocked.'];

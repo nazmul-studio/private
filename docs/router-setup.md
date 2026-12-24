@@ -4,7 +4,7 @@ For the Xiaomi Mi Router 4C (R4CM, 64 MB RAM, 16 MB flash) with OpenWrt 23.05 or
 The files are in `router/`. You run the installer yourself; the vault never connects to the router.
 
 ## How it works
-- The router sends what it saw to the vault every 10 seconds (`POST /api/monitor/router/sync`) and gets the rules back in the answer. It is behind CGNAT, so it always makes the connection itself.
+- The router sends what it saw to the vault every 20 seconds (`POST /api/monitor/router/sync`) and gets the rules back in the answer. It is behind CGNAT, so it always makes the connection itself.
 - **Logging:** `tcpdump-mini` listens on `br-lan`, but only to the first packets of a connection. `capture.uc` reads the site name from them: TLS server name (HTTPS), `Host` header (HTTP). For QUIC the name is encrypted: the entry gets the name that the same device used over HTTPS for the same server address (seen earlier, or up to 5 seconds later), otherwise the server's IP address is shown.
 - **Blocking:** `sync.uc` writes the rules into the firewall. nftables does ports, addresses, VPN handshakes and "internet off". nftables cannot search for text, so site names are matched by the `string` match of `iptables-nft`.
 - DNS is not used for logging or blocking, and dnsmasq query logging is switched off.
@@ -55,7 +55,7 @@ ssh root@192.168.1.1 sh /tmp/router/install.sh
 
 The installer
 1. checks for the firewall and the key,
-2. installs `tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra` (about 0.5 MB with what they need),
+2. installs `tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra zram-swap` (about 0.5 MB with what they need),
 3. copies the scripts to `/usr/share/rmon`, the service to `/etc/init.d/rmon` and the settings to `/etc/rmon/config`,
 4. switches flow offloading off (offloaded traffic skips the firewall) and DNS query logging off,
 5. adds a cron line for the address lists and starts the service.
@@ -73,7 +73,7 @@ It ends with "Done". If a download fails it stops; run it again, that is safe. T
 | Setting | Default | Meaning |
 |---|---|---|
 | `LAN` | `br-lan` | network that is watched |
-| `INTERVAL` | `10` | seconds between two reports |
+| `INTERVAL` | `20` | seconds between two reports |
 | `DOH_LIST`, `TOR_LIST`, `VPN_LIST` | `1` | load this address list once a day. All three need about 5 MB of RAM. Set `VPN_LIST='0'` first if memory is short |
 | `VPN_LIST_WEB` | `0` | `1` = the VPN list also blocks websites (TCP 80 and 443) on those addresses. Normal sites on the same servers stop too |
 
@@ -98,6 +98,12 @@ This removes the rules, the scripts, the settings and the cron line. Network Con
 ```sh
 opkg remove iptables-mod-conntrack-extra iptables-mod-filter ip6tables-nft iptables-nft tcpdump-mini
 ```
+
+## Memory
+- `zram-swap` keeps rarely used memory compressed in RAM. Check with `cat /proc/swaps`.
+- If the vault cannot be reached, at most 64 KB of log lines wait on the router (about 900 connections). Later ones are not logged.
+- With less than 3 MB free, reports pause and the vault shows "Disconnected". The block rules stay active.
+- If the RAM runs out, the kernel stops the Router Monitor before anything else; it starts again after 10 seconds.
 
 ## Known issues
 - **Tested in an emulator only.** OpenWrt 24.10.8 for the same processor type (MIPS 24Kc) with 64 MB of RAM, not on a real Mi 4C. Wi-Fi drivers need extra memory and the real processor is slower, so watch `free` and the internet speed on the first day.

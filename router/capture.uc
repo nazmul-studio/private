@@ -6,7 +6,7 @@
 import { popen, open, stat } from 'fs';
 import { CAP, ACTIVE, config, load } from './common.uc';
 
-const OFF = '((tcp[12] & 0xf0) >> 2)', MAX_CAP = 524288;
+const OFF = '((tcp[12] & 0xf0) >> 2)', MAX_CAP = 65536;
 const FILTER = '(tcp dst port 443 and (tcp[' + OFF + '] = 0x16 or (tcp[13] & 8 != 0 and tcp[' + OFF + '] != 0x17 and tcp[' + OFF + '] != 0x14 and tcp[' + OFF + '] != 0x15)))' + // ClientHello, or the second half of one
 	' or (tcp dst port 80 and (tcp[' + OFF + ':4] = 0x47455420 or tcp[' + OFF + ':4] = 0x504f5354 or tcp[' + OFF + ':4] = 0x48454144))' + // GET, POST, HEAD
 	' or (udp dst port 443 and udp[4:2] > 1100 and udp[8] & 0xc0 = 0xc0)'; // QUIC first packet
@@ -80,11 +80,11 @@ const WAIT = 5000;
 let names = {}, known = 0, held = [];
 function learn(ip, dst, name) {
 	let k = ip + ' ' + dst;
-	if (!(k in names) && ++known > 1000) { names = {}; known = 1; }
+	if (!(k in names) && ++known > 300) { names = {}; known = 1; }
 	names[k] = name;
 }
 function release(now) {
-	while (length(held) && (held[0][0] + WAIT < now || length(held) > 300)) {
+	while (length(held) && (held[0][0] + WAIT < now || length(held) > 100)) {
 		let h = shift(held);
 		write(h[0], h[1], h[2], names[h[2] + ' ' + h[3]] ?? h[3], 'q');
 	}
@@ -104,7 +104,7 @@ function tcp(t, mac, ip, dst, s, p, end) {
 	else if (ord(d, 0) != 0x16) return; // tail of an upload
 	let name = sni(d);
 	if (name == null && length(d) < 8192) {
-		if (count > 200) { halves = {}; count = 0; }
+		if (count > 40) { halves = {}; count = 0; }
 		halves[key] = { d, next: (seq + (end - data)) & 0xffffffff }; count++;
 		return;
 	}

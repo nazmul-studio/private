@@ -166,6 +166,8 @@ const enforce = () => {
 	save(ACTIVE, a); state.applied = apply(a, base) ? key : null; // null = try again in the next round
 };
 enforce(); // first, so that a reboot without internet still brings the rules back
+// Under 3 MB free: no report in this round, the rules stay active
+if (+(match(readfile('/proc/meminfo') ?? '', /MemAvailable: +([0-9]+)/)?.[1] ?? 9999) < 3000) { save(STATE, state); exit(0); }
 if (c.URL && c.KEY) {
 	let rep = load(PENDING); // a report that got no answer is sent again under the same number, the vault stores it once
 	if (!rep) { rep = report(state); save(PENDING, rep); }
