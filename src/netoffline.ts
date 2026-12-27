@@ -55,6 +55,8 @@ export async function withOffline(req: Request, env: Env, res: Response): Promis
 
 // Self-contained page (no internet needed). The router stores it as one line, so every script statement ends with ; and there are no // comments.
 function page(o: Off): string {
+  // Small static page. The old animated design below is unused.
+  return `<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="45"><title>${escHtml(o.title)}</title><body style="font-family:sans-serif;text-align:center;padding:40px 20px;background:#04121f;color:#e6fbff"><h1 style="font-size:20px">${escHtml(o.title)}</h1><p>${escHtml(o.message)}</p><p>${escHtml(o.note)}</p></body></html>`;
   return `<!doctype html>
 <html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(o.title)}</title>
 <style>
