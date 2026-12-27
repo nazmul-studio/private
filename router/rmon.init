@@ -1,17 +1,22 @@
 #!/bin/sh /etc/rc.common
-# Router Monitor service: capture.uc reads site names, the loop runs sync.uc every INTERVAL seconds (/etc/rmon/config).
+# Router Monitor service: the loop runs sync.uc every INTERVAL seconds (/etc/rmon/config). capture.uc reads site names only with LOG='1'.
+# Blocking does not need capture.uc: it is done by the kernel rules that sync.uc writes.
 # oom_score_adj 900: if the RAM runs out, the kernel stops the Router Monitor first and not the Wi-Fi. A round waits while Network Control is downloading.
 START=99
 USE_PROCD=1
 H=/usr/share/rmon
 
 start_service() {
-  INTERVAL=20; [ -f /etc/rmon/config ] && . /etc/rmon/config
+  INTERVAL=20; LOG=0; [ -f /etc/rmon/config ] && . /etc/rmon/config
   mkdir -p /tmp/rmon; chmod 700 /tmp/rmon
-  procd_open_instance capture
-  procd_set_param command /bin/sh -c "echo 900 > /proc/self/oom_score_adj; exec /usr/bin/ucode $H/capture.uc"
-  procd_set_param respawn 0 10 0
-  procd_close_instance
+  if [ "$LOG" = 1 ]; then
+    procd_open_instance capture
+    procd_set_param command /bin/sh -c "echo 900 > /proc/self/oom_score_adj; exec /usr/bin/ucode $H/capture.uc"
+    procd_set_param respawn 0 10 0
+    procd_close_instance
+  else
+    rm -f /tmp/rmon/cap
+  fi
   procd_open_instance sync
   procd_set_param command /bin/sh -c "echo 900 > /proc/self/oom_score_adj; while :; do for i in 1 2 3 4 5; do pidof wget uclient-fetch >/dev/null || break; sleep 2; done; /usr/bin/ucode $H/sync.uc; sleep ${INTERVAL:-20}; done"
   procd_set_param respawn 0 10 0

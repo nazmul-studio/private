@@ -1,5 +1,17 @@
 # Router Monitor: firewall base. sync.uc loads this file and fills the empty chains (rules, protect, dns) from the policy of the vault.
 # Own table, so fw4 and the Network Control tables (netctl, netctl_off, netctl_speed) are not touched. %LAN% is replaced by sync.uc.
+
+# Loading a table again adds its rules a second time, so the chains with fixed rules are emptied first (same transaction, no gap).
+add table inet rmon
+add chain inet rmon refuse
+add chain inet rmon hit
+add chain inet rmon forward { type filter hook forward priority -8; policy accept; }
+add chain inet rmon count { type filter hook forward priority 10; policy accept; }
+flush chain inet rmon refuse
+flush chain inet rmon hit
+flush chain inet rmon forward
+flush chain inet rmon count
+
 table inet rmon {
 	# Bytes per device since it was first seen
 	set up   { type ether_addr; flags dynamic, timeout; timeout 1d; size 1024; counter; }
