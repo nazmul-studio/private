@@ -32,6 +32,7 @@ class RouterMonitor {
     this.host.innerHTML = `<div class="nc rm"><div class="nc-card nc-head"><div class="rm-brand" data-brand><span class="rm-logo">${LOGO}</span><div><h2 class="nc-title">Router Monitor</h2><p class="rm-state" role="status" data-state></p><p class="nc-sub" data-sub></p></div></div>${this.status.provider === 'mock' ? '<span class="nc-pill rm-warn">Demo data</span>' : ''}</div>
       <div class="nc-tabs" role="tablist" aria-label="Router Monitor">${TABS.map(([k, l]) => `<button type="button" class="nc-tab" role="tab" id="rm-tab-${k}" aria-controls="rm-panel" data-a="tab" data-id="${k}">${esc(l)}</button>`).join('')}</div>
       <div id="rm-panel" role="tabpanel" tabindex="-1"></div></div>`;
+    this.host.querySelector('.nc-head').insertAdjacentHTML('beforeend', `<span class="nc-row">Logging ${sw('logging', 'logging', false, 'Router logging')}</span>`);
     this.host.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) this.onClick(b); });
     this.host.addEventListener('change', (e) => this.onChange(e.target));
     this.host.addEventListener('toggle', (e) => { const c = e.target.dataset?.cat; if (c) this.open[e.target.open ? 'add' : 'delete'](c); }, true); // toggle does not bubble
@@ -52,7 +53,8 @@ class RouterMonitor {
     this.host.querySelector('[data-brand]').classList.toggle('on', on); if (state.textContent !== text) state.textContent = text;
     this.host.querySelector('[data-sub]').textContent = mock ? 'Sample data made in this browser. Changes are not saved and nothing is blocked.' : `${s.agentLast ? `Last report ${ago(s.agentLast)}` : 'No report from the router yet'} · site names are kept for ${num(s.retentionDays)} days${s.dayFull ? '. Today\'s log limit is reached: new entries are only counted.' : ''}`;
   }
-  checkStatus() { this.checked = Date.now(); this.p.getStatus().then((s) => { this.status = s; }).catch(() => undefined).then(() => this.drawStatus()); }
+  checkStatus() { this.checked = Date.now(); this.checkLogging(); this.p.getStatus().then((s) => { this.status = s; }).catch(() => undefined).then(() => this.drawStatus()); }
+  checkLogging() { this.p.getProtectionSettings().then((v) => { this.prot = v; this.host.querySelector('[data-a=logging]').setAttribute('aria-checked', !!v.logging); }).catch(() => undefined); }
 
   async show(tab) {
     if (this.shown === tab) return; this.leave(); this.shown = this.tab = tab;
@@ -190,6 +192,7 @@ class RouterMonitor {
   // ---------- events ----------
   onClick(b) {
     const { a, id } = b.dataset, r = this.rules.find((x) => x.id === id), on = b.getAttribute('aria-checked') !== 'true';
+    if (a === 'logging') return this.setProtection(b, { logging: on }, `Logging is ${on ? 'on' : 'off'}.`).then(() => this.checkLogging());
     if (a === 'tab') return this.show(id);
     if (a === 'retry') { this.shown = null; return this.show(this.tab); }
     if (a === 'name') return this.editName(id);

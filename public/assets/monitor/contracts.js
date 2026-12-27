@@ -63,6 +63,7 @@
  *
  * @typedef {'blocklist'|'strict'} ProtectionMode
  * @typedef {Object} ProtectionSettings
+ * @property {boolean} [logging] router records visited site names (off unless set)
  * @property {boolean} enabled    master switch: off = nothing below is applied
  * @property {ProtectionMode} mode
  * @property {boolean} wireguard

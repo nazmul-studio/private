@@ -60,6 +60,11 @@ function report(state) {
 	};
 	used('down', (ip) => near[ip]?.[0], 0); used('up', (mac) => mac, 1);
 
+	// Wi-Fi clients from OpenWrt's ubus API count as online even when idle.
+	for (let o in split(sh('ubus list "hostapd.*" 2>/dev/null') ?? '', '\n')) {
+		if (!match(o, /^hostapd\.[A-Za-z0-9_.-]+$/)) continue;
+		for (let m, v in json(sh('ubus call ' + o + ' get_clients') ?? '{}').clients) use[lc(m)] ??= [ 0, 0 ];
+	}
 	let log = sort(values(rows), (a, b) => a[0] - b[0]);
 	if (length(log) > MAX_ROWS) { // the rest goes with the next report
 		let f = ''; for (let r in slice(log, MAX_ROWS)) for (let i = 0; i < min(r[6], 50); i++) f += join('\t', slice(r, 0, 6)) + '\n';
@@ -161,6 +166,8 @@ function clean(p) {
 // ---------- the round ----------
 let state = load(STATE) ?? {}, policy = load(POLICY), base = replace(readfile(HOME + '/rmon.nft'), /%LAN%/g, c.LAN);
 const enforce = () => {
+	let want = !!policy?.logging, F = '/etc/rmon/logging';
+	if (want != !!stat(F)) { if (want) { mkdir('/etc/rmon'); writefile(F, ''); } else unlink(F); system('/etc/init.d/rmon reload >/dev/null 2>&1'); if (!want) system('killall tcpdump 2>/dev/null'); }
 	let a = active(clean(policy)), key = sprintf('%J', a);
 	if (state.applied == key && stat(ACTIVE) && system('nft list chain inet rmon forward >/dev/null 2>&1') == 0) return;
 	save(ACTIVE, a); state.applied = apply(a, base) ? key : null; // null = try again in the next round
@@ -171,6 +178,7 @@ if (+(match(readfile('/proc/meminfo') ?? '', /MemAvailable: +([0-9]+)/)?.[1] ?? 
 if (c.URL && c.KEY) {
 	let rep = load(PENDING); // a report that got no answer is sent again under the same number, the vault stores it once
 	if (!rep) { rep = report(state); save(PENDING, rep); }
+	if (!policy?.logging) rep.log = [];
 	let a = send(rep, policy);
 	if (a) {
 		unlink(PENDING);

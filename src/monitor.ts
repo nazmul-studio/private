@@ -213,6 +213,7 @@ export async function handleMonitorRouter(req: Request, env: Env): Promise<Respo
   const key = String(b?.key ?? ""), t = /^[a-f0-9]{48}$/.test(key) ? ((await env.DB.prepare("SELECT token_hash FROM net_router WHERE id=1").first()) as { token_hash: string } | null) : null;
   if (!t || !same(await sha256(key), t.token_hash)) return json({ error: "bad_key" }, 403);
   const rep = parseReport(b, now); if (!rep) return json({ error: "invalid" }, 400);
+  if (!(await protection(env)).logging) rep.log = []; // logging off: nothing is stored
 
   const day = dayOf(now), old = await dayRow(env, day), news = rep.log.length + rep.usage.length + rep.vpn.length > 0;
   const repeat = !!rep.batch && old?.batch === rep.batch; // the answer got lost and the router sent the same report again

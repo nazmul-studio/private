@@ -96,6 +96,7 @@ export function buildPolicy(rules, protection, users) {
   }
   const on = (k) => protection.enabled && protection[k];
   return {
+    logging: !!protection.logging,
     rules: out, strict: protection.enabled && protection.mode === "strict", on: PROTECTION_KEYS.filter(on),
     vpnDomains: on("vpnServices") ? APPS.filter((a) => a.category === "vpn").flatMap((a) => a.domains) : [], dohDomains: on("doh") ? DOH_DOMAINS : [],
   };

@@ -56,14 +56,14 @@ export const sameRule = (a, b) => a.type === b.type && a.target === b.target && 
 /** Texts for lists and for the change history. */
 export const ruleName = (r) => (r.type === 'app' ? appById(r.target)?.name ?? r.target : r.type === 'category' ? `All ${categoryName(r.target) ?? r.target}` : r.type === 'internet' ? 'All internet' : r.target);
 export const ruleDetail = (r, users) => [r.scope.kind === 'all' ? 'Everyone' : r.scope.kind === 'user' ? users.find((u) => u.id === r.scope.id)?.name ?? r.scope.id.slice(2) : r.scope.id, r.schedule ? `${r.schedule.from}–${r.schedule.to}` : 'always', r.enabled ? 'on' : 'off'].join(' · ');
-export const protectionLabel = (id) => (id === 'enabled' ? 'Protection' : id === 'mode' ? 'Mode' : PROTECTION_SWITCHES.find((x) => x.id === id)?.label ?? null);
+export const protectionLabel = (id) => (id === 'logging' ? 'Logging' : id === 'enabled' ? 'Protection' : id === 'mode' ? 'Mode' : PROTECTION_SWITCHES.find((x) => x.id === id)?.label ?? null);
 export const protectionDetail = (patch) => Object.entries(patch).map(([k, v]) => `${protectionLabel(k)}: ${v === true ? 'on' : v === false ? 'off' : v}`).join(', ');
 
 /** Checks a partial settings change. Unknown keys are dropped, wrong types reject the request. */
 export function validProtection(b) {
   if (!b || typeof b !== 'object') return { bad: 'body' };
   const v = {};
-  for (const k of ['enabled', ...PROTECTION_KEYS]) if (b[k] !== undefined) { if (typeof b[k] !== 'boolean') return { bad: k }; v[k] = b[k]; }
+  for (const k of ['enabled', 'logging', ...PROTECTION_KEYS]) if (b[k] !== undefined) { if (typeof b[k] !== 'boolean') return { bad: k }; v[k] = b[k]; }
   if (b.mode !== undefined) { if (b.mode !== 'blocklist' && b.mode !== 'strict') return { bad: 'mode' }; v.mode = b.mode; }
   return Object.keys(v).length ? { v } : { bad: 'body' };
 }
