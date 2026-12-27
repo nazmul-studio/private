@@ -187,9 +187,6 @@ class NetworkControl {
       <label class="nc-lbl">Monthly fee (৳, 0 = free)<input class="nc-in" name="fee" type="number" min="0" value="${esc(x?.fee ?? 500)}"></label></div>
       <div class="nc-grid2"><label class="nc-lbl">Package<input class="nc-in" name="package" maxlength="40" value="${esc(x?.package || '')}" placeholder="e.g. 10 Mbps"></label>
       <label class="nc-lbl">Paid through month<select class="nc-in" name="paid_through">${months.map((m) => `<option value="${m}" ${m === pt ? 'selected' : ''}>${esc(ym(m))}</option>`).join('')}</select></label></div>
-      <div class="nc-lbl">Speed per device (0 = no limit)</div>
-      <div class="nc-grid2"><label class="nc-lbl">Download Mbps<input class="nc-in" name="down" type="number" min="0" max="1000" step="0.1" inputmode="decimal" value="${esc(sp.down || 0)}"></label>
-      <label class="nc-lbl">Upload Mbps<input class="nc-in" name="up" type="number" min="0" max="1000" step="0.1" inputmode="decimal" value="${esc(sp.up || 0)}"></label></div>
       <label class="nc-lbl">Net on until (optional, Bangladesh time). Leave empty to follow the monthly billing rule<input class="nc-in" type="datetime-local" name="expire_at" value="${esc(x && fixed(x) ? toLocal(-x.extend_until) : '')}"></label>
       <select class="nc-in" data-pick-exp><option value="">Quick: set the end time from now…</option><option value="60">After 1 hour</option><option value="1440">After 1 day</option><option value="10080">After 7 days</option><option value="43200">After 30 days</option><option value="m1">After 1 month</option></select>
       <div class="nc-lbl">Devices (MAC address)</div><div id="nc-devs">${devs.map((d) => this.devRow(d)).join('')}</div>
@@ -271,14 +268,12 @@ class NetworkControl {
       else if (a === 'dev-rm') t.closest('[data-dev]').remove();
       else if (a === 'save') {
         const devices = [...this.modal.querySelectorAll('[data-dev]')].map((r) => ({ mac: r.querySelector('[data-mac]').value.trim(), label: r.querySelector('[data-label]').value.trim() })).filter((d) => d.mac);
-        const x = this.editing, ev = this.val('expire_at'), down = Number(this.val('down') || 0), up = Number(this.val('up') || 0);
-        if (!(down >= 0 && down <= 1000 && up >= 0 && up <= 1000)) { this.toast('Speed must be between 0 and 1000 Mbps', true); return; }
+        const x = this.editing, ev = this.val('expire_at');
         const b = { name: this.val('name'), phone: this.val('phone'), package: this.val('package'), fee: Number(this.val('fee') || 0), paid_through: this.val('paid_through'), note: this.val('note'), devices, enabled: x ? this.val('enabled') : true, manual_block: x ? !!x.manual_block : false };
         t.disabled = true;
         try {
           let cid;
           if (x) { await this.api(`/api/net/customers/${x.id}`, 'PUT', b); cid = x.id; } else cid = (await this.api('/api/net/customers', 'POST', b)).id;
-          await this.api(`/api/net/limits/${cid}`, 'PUT', { down, up }); // speed: leaves the end time alone
           // End time: empty = monthly rule. An unchanged field keeps the exact stored moment (the field only shows minutes).
           const had = x && fixed(x);
           if (!ev) { if (had) await this.api(`/api/net/limits/${cid}/time`, 'POST', { clear: true }); }

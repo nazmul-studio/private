@@ -78,6 +78,7 @@ export async function withSpeed(req: Request, env: Env, res: Response): Promise<
       const { results } = await env.DB.prepare("SELECT d.mac, s.down, s.up FROM net_speed s JOIN net_devices d ON d.customer_id=s.customer_id WHERE s.down>0 OR s.up>0 ORDER BY d.mac").all();
       const kb = (mbps: number) => (mbps > 0 ? Math.max(8, Math.round((mbps * 1e6) / 8 / 1024)) : 0);
       extra = (results as { mac: string; down: number; up: number }[]).map((r) => `S ${r.mac} ${kb(r.down)} ${kb(r.up)}\n`).join("") + "SEND\n";
+      extra = "SEND\n"; // speed limits removed: an empty list makes the router drop its limits
     }
   } catch (e) { console.error("net_speed_failed", (e as Error).message); }
   return new Response(body + extra, { status: res.status, headers: res.headers });
