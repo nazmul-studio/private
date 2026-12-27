@@ -4,7 +4,17 @@
 D=/tmp/rmon; mkdir -p "$D"; chmod 700 "$D"
 VPN_LIST=1; TOR_LIST=1; DOH_LIST=1
 [ -f /etc/rmon/config ] && . /etc/rmon/config
-[ "$1" = force ] || [ -z "$(find "$D/lists.ok" -mmin -1440 2>/dev/null)" ] || exit 0
+# Own sites are on Cloudflare addresses that the public DoH list also contains. They are taken out of the list again on every run.
+OWN_SITES="${OWN_SITES:-itsnazmul.cv www.itsnazmul.cv vault.itsnazmul.cv admin.itsnazmul.cv}"
+own() {
+  u=$([ -f /etc/netctl/config ] && . /etc/netctl/config; echo "$URL"); u=${u#*://}
+  for h in $OWN_SITES ${u%%/*}; do
+    for ip in $(nslookup "$h" 127.0.0.1 2>/dev/null | awk '/^Address/ { print $NF }' | grep -E '^[0-9]+(\.[0-9]+){3}$'); do
+      nft delete element inet rmon doh4 "{ $ip }" 2>/dev/null
+    done
+  done
+}
+[ "$1" = force ] || [ -z "$(find "$D/lists.ok" -mmin -1440 2>/dev/null)" ] || { own; exit 0; }
 nft list set inet rmon tor4 >/dev/null 2>&1 || exit 0 # sync.uc has not made the table yet, the next run will find it
 
 # fill <set> <file>: 300 addresses per command, because one big command needs more memory than a 64 MB router has
@@ -32,5 +42,6 @@ fi
 if [ "$VPN_LIST" = 1 ]; then
   get https://raw.githubusercontent.com/X4BNet/lists_vpn/main/output/vpn/ipv4.txt && nets "$D/raw" > "$D/ip" && fill vpn4 "$D/ip" || bad=1
 fi
+own
 rm -f "$D/raw" "$D/ip" "$D/fill"
 if [ "$bad" = 0 ]; then touch "$D/lists.ok"; logger -t rmon "address lists loaded"; else logger -t rmon "an address list could not be downloaded, next try in 30 minutes"; fi
