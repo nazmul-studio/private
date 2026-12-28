@@ -1,0 +1,122 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -9,3 +9,3 @@
+     "typecheck": "tsc --noEmit",
+-    "test": "node --test tests/limits.test.mjs tests/security.test.mjs tests/search.test.mjs tests/globe.test.mjs tests/mailtemplate.test.mjs tests/e2ee.test.mjs tests/webauthn.test.mjs tests/cardcrypto.test.mjs tests/cardpolicy.test.mjs tests/domains.test.mjs tests/qwenpolicy.test.mjs tests/qwenchat.test.mjs tests/netpolicy.test.mjs tests/monitor.test.mjs tests/monitorpolicy.test.mjs",
++    "test": "node --test tests/limits.test.mjs tests/security.test.mjs tests/search.test.mjs tests/globe.test.mjs tests/mailtemplate.test.mjs tests/e2ee.test.mjs tests/webauthn.test.mjs tests/cardcrypto.test.mjs tests/cardpolicy.test.mjs tests/qwenpolicy.test.mjs tests/qwenchat.test.mjs tests/netpolicy.test.mjs",
+     "migrate": "wrangler d1 migrations apply private --remote",
+diff --git a/public/app.html b/public/app.html
+--- a/public/app.html
++++ b/public/app.html
+@@ -11,3 +11,2 @@
+   <link rel="stylesheet" href="/assets/net/net.css">
+-  <link rel="stylesheet" href="/assets/monitor/monitor.css">
+ </head>
+@@ -38,5 +37,2 @@
+         </button>
+-        <button data-tab="monitor" id="nav-monitor" title="Router monitor" aria-label="Router monitor" class="nav-btn">
+-          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="2" y="14" width="20" height="7" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M6 17.5h.01M10 17.5h.01M2 8h4l2.5-5 4 8L15 8h7" /></svg>
+-        </button>
+         <button data-tab="net" id="nav-net" title="Network control" aria-label="Network control" class="nav-btn">
+@@ -335,3 +331,2 @@
+       <div id="view-page" class="hidden space-y-5"></div>
+-      <div id="view-monitor" class="hidden view-active-animate"></div>
+       <div id="view-cards" class="hidden space-y-5 view-active-animate"></div>
+diff --git a/public/assets/app.js b/public/assets/app.js
+--- a/public/assets/app.js
++++ b/public/assets/app.js
+@@ -5,3 +5,2 @@
+ import { initNetworkControl } from "/assets/net/network.js";
+-import { initRouterMonitor } from "/assets/monitor/monitor.js";
+ import { initPrivateAI } from "/assets/ai/private-ai.js";
+@@ -209,3 +208,3 @@
+   document.title = (tab[0].toUpperCase() + tab.slice(1)) + " | private";
+-  for (const v of ["overview", "files", "media", "page", "monitor", "cards", "net", "ai"]) $("view-" + v)?.classList.add("hidden");
++  for (const v of ["overview", "files", "media", "page", "cards", "net", "ai"]) $("view-" + v)?.classList.add("hidden");
+   ctx = ""; $("media-back").classList.add("hidden"); $("trash-actions").classList.add("hidden");
+@@ -214,9 +213,2 @@
+   if (tab === "overview") { $("view-overview").classList.remove("hidden"); $("resume-slot").innerHTML = ""; await renderOverview(); }
+-  else if (tab === "monitor") {
+-    const vm = $("view-monitor");
+-    if (vm) {
+-      vm.classList.remove("hidden");
+-      initRouterMonitor(vm);
+-    }
+-  }
+   else if (tab === "cards") {
+diff --git a/public/assets/net/network.js b/public/assets/net/network.js
+--- a/public/assets/net/network.js
++++ b/public/assets/net/network.js
+@@ -80,3 +80,3 @@
+     const due = x.behind > 0 && x.fee && !fixed(x) ? ` · ${x.behind} month(s) due (৳${x.behind * x.fee})` : '';
+-    return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
++    return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${x.online ? '🟢' : '⚪'} ${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
+       <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}${x.fee ? `৳${esc(x.fee)}/month` : 'Free (fee 0)'}</div>
+@@ -123,5 +123,5 @@
+   vDevices() {
+-    const s = this.d.seen;
+-    return `<div class="nc-list"><div class="nc-card nc-sub">Devices seen on the router in the last 30 days. ${this.d.settings.block_unknown ? 'Block unknown devices is ON: unassigned devices get no internet and see the new-user page.' : 'Unassigned devices are not blocked (Block unknown devices is off in Settings).'}</div>
+-      ${s.length ? s.map((v) => `<div class="nc-card nc-row"><div class="nc-grow"><div class="nc-name">${esc(v.host || 'Unnamed device')}</div><div class="nc-mac">${esc(v.mac)} · ${esc(v.ip)} · ${esc(ago(v.last_seen))}</div>
++    const s = [...this.d.seen].sort((a, b) => b.online - a.online), on = s.filter((v) => v.online).length;
++    return `<div class="nc-list"><div class="nc-card nc-sub">🟢 ${on} online · ⚪ ${s.length - on} offline. Devices seen on the router in the last 30 days. ${this.d.settings.block_unknown ? 'Block unknown devices is ON: unassigned devices get no internet and see the new-user page.' : 'Unassigned devices are not blocked (Block unknown devices is off in Settings).'}</div>
++      ${s.length ? s.map((v) => `<div class="nc-card nc-row"><div class="nc-grow"><div class="nc-name">${v.online ? '🟢' : '⚪'} ${esc(v.host || 'Unnamed device')}</div><div class="nc-mac">${esc(v.mac)} · ${esc(v.ip)} · ${v.online ? 'Online' : 'Offline'}</div>
+         <div class="nc-sub">${v.owner ? 'Customer: ' + esc(v.owner) : '⚠️ Not assigned'}</div></div>${v.owner ? '' : `<button class="nc-btn" data-act="add" data-mac="${esc(v.mac)}" data-host="${esc(v.host)}">Add as customer</button>`}</div>`).join('') : '<div class="nc-card nc-empty">The router has not reported yet. Set it up in the Router tab first.</div>'}</div>`;
+diff --git a/src/entry.ts b/src/entry.ts
+--- a/src/entry.ts
++++ b/src/entry.ts
+@@ -4,3 +4,2 @@
+ //  - /api/net/router/* is called by the OpenWrt router with its own router key (no session); /api/net/* (Network Control) needs gate() like the rest
+-//  - /api/monitor/router/sync is called by the router with the same key (no session); /api/monitor/* (Router Monitor) needs gate() too
+ //  - /api/cards/* (Card Vault) and /api/private-ai/* (Private AI, Qwen) are handled by cards.ts / qwenchat.js,
+@@ -12,3 +11,2 @@
+ import { handleCards, cardsCleanup } from "./cards";
+-import { handleMonitor, handleMonitorRouter, monitorCleanup } from "./monitor";
+ import { handleNet, handleNetRouter } from "./netcontrol";
+@@ -65,3 +63,2 @@
+     await cardsCleanup(env).catch((x) => console.error("cards_cleanup_failed", (x as Error).message)); // best effort, never blocks the main cleanup
+-    await monitorCleanup(env).catch((x) => console.error("monitor_cleanup_failed", (x as Error).message));
+   },
+@@ -92,11 +89,2 @@
+     }
+-    if (p === "/api/monitor/router/sync") {
+-      try { return await handleMonitorRouter(req, env); }
+-      catch (e) { console.error("monitor_router_error", (e as Error).message); return deny("server_error", 500); }
+-    }
+-    if (p.startsWith("/api/monitor/")) {
+-      const g = await gate(req, env, ctx); if (g instanceof Response) return g;
+-      try { return await handleMonitor(req, env, g); }
+-      catch (e) { console.error("monitor_error", (e as Error).message); return deny("server_error", 500); }
+-    }
+     if (p === "/api/private-ai" || p.startsWith("/api/private-ai/")) {
+diff --git a/src/netcontrol.ts b/src/netcontrol.ts
+--- a/src/netcontrol.ts
++++ b/src/netcontrol.ts
+@@ -46,2 +46,3 @@
+   "CREATE TABLE IF NOT EXISTS net_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
++  "CREATE TABLE IF NOT EXISTS net_online (mac TEXT PRIMARY KEY, at INTEGER NOT NULL)",
+ ];
+@@ -103,2 +104,4 @@
+     const s = await settings(env);
++    const up = await env.DB.prepare("SELECT mac FROM net_online WHERE at>?").bind(now - 180e3).all();
++    const online = new Set((up.results as { mac: string }[]).map((x) => x.mac));
+     const [cs, ds, seen, router, pays] = await Promise.all([
+@@ -112,5 +115,5 @@
+     for (const d of ds.results as { mac: string; customer_id: number; label: string | null }[]) { const l = devs.get(d.customer_id) ?? []; l.push({ mac: d.mac, label: d.label }); devs.set(d.customer_id, l); }
+-    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], ...customerStatus(c, now, s.due_day) }));
++    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], online: (devs.get(c.id) ?? []).some((d) => online.has(d.mac)), ...customerStatus(c, now, s.due_day) }));
+     const owner = new Map<string, string>(); for (const c of customers) for (const d of c.devices) owner.set(d.mac, c.name);
+-    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null })) });
++    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null, online: online.has(x.mac) })) });
+   }
+@@ -224,2 +227,10 @@
+ 
++  // Called by /usr/bin/netctl-online once a minute: lease lines of the devices that are on the network right now.
++  if (p === "/api/net/router/online" && m === "POST") {
++    if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
++    const here = parseLeases(await req.text().catch(() => ""));
++    if (here.length) await env.DB.batch(here.map((l) => env.DB.prepare("INSERT INTO net_online(mac,at) VALUES(?,?) ON CONFLICT(mac) DO UPDATE SET at=excluded.at").bind(l.mac, now)));
++    return text("OK\n");
++  }
++
+   // Called by /usr/bin/netctl-sync: a full sync once a minute (body = /tmp/dhcp.leases) and a quick poll (?fast=1, empty body) at 20 s and 40 s.
