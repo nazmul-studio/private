@@ -1,52 +1,39 @@
 #!/bin/sh
-# Router Monitor for OpenWrt 23.05 or newer (firewall4). Safe to run again: it replaces its own files only and keeps /etc/rmon/config.
+# Light router agent for OpenWrt 23.05 or newer. It removes the old Router Monitor first. Safe to run again.
 #   sh install.sh          install or update
-#   sh install.sh remove   take everything off the router again
+#   sh install.sh remove   take it off the router
 # The Network Control installer must have run before, it stores the vault address and the router key.
 set -e
 SRC="${SRC:-https://raw.githubusercontent.com/nazmul-studio/private/main/router}"
-H=/usr/share/rmon
-FILES="common.uc capture.uc sync.uc rmon.nft lists.sh rmon.init rmon.conf"
+H=/usr/share/blk
+
+cron_clear() { touch /etc/crontabs/root; sed -i '/rmon\/lists.sh/d; /blk\.uc/d' /etc/crontabs/root; }
+drop_blk() {
+  nft delete table inet blk 2>/dev/null || true
+  rm -rf "$H" /etc/blk /tmp/blk
+  for f in /var/etc/dnsmasq.conf.*; do d=$(sed -n 's/^conf-dir=\([^,]*\).*/\1/p' "$f" 2>/dev/null); [ -n "$d" ] && rm -f "$d/blk.conf"; done
+}
+
+if [ "$1" != remove ]; then
+  [ -s /etc/netctl/config ] || { echo "No router key found. First run the installer from the vault: Network Control -> Router."; exit 1; }
+  T=/tmp/blk-install; rm -rf "$T"; mkdir -p "$T"
+  for f in blk.uc dns.nft; do
+    uclient-fetch -q -T 30 -O "$T/$f" "$SRC/$f" && [ -s "$T/$f" ] || { echo "Could not get $f, nothing was changed"; exit 1; }
+  done
+fi
+
+echo "Removing the old Router Monitor"
+if [ -x /etc/init.d/rmon ]; then /etc/init.d/rmon stop || true; /etc/init.d/rmon disable || true; fi
+nft delete table inet rmon 2>/dev/null || true
+rm -rf /etc/init.d/rmon /usr/share/rmon /etc/rmon /tmp/rmon
+cron_clear
 
 if [ "$1" = remove ]; then
-  [ -x /etc/init.d/rmon ] && { /etc/init.d/rmon stop; /etc/init.d/rmon disable; }
-  [ -f /etc/crontabs/root ] && { sed -i '/rmon\/lists.sh/d' /etc/crontabs/root; /etc/init.d/cron restart; }
-  rm -rf /etc/init.d/rmon "$H" /etc/rmon /tmp/rmon
-  echo "Removed. The packages stay installed: tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra zram-swap"
-  exit 0
+  drop_blk; /etc/init.d/cron restart; /etc/init.d/dnsmasq restart; echo "Removed."; exit 0
 fi
 
-echo "[1/5] Checks"
-command -v nft >/dev/null && command -v ucode >/dev/null || { echo "This OpenWrt has no nftables firewall (firewall4). Version 23.05 or newer is needed."; exit 1; }
-[ -s /etc/netctl/config ] || grep -q '^KEY=' /etc/rmon/config 2>/dev/null || { echo "No router key found. First run the installer from the vault: Network Control -> Router."; exit 1; }
-
-echo "[2/5] Packages (about 0.5 MB)"
-P="tcpdump-mini iptables-nft ip6tables-nft iptables-mod-filter iptables-mod-conntrack-extra zram-swap" # zram-swap: compressed swap in RAM
-if command -v apk >/dev/null; then apk update >/dev/null && apk add $P; else opkg update >/dev/null && opkg install $P; fi
-
-echo "[3/5] Files"
-D=$(cd "$(dirname "$0")" 2>/dev/null && pwd); T=/tmp/rmon-install; rm -rf "$T"; mkdir -p "$T" "$H" /etc/rmon
-for f in $FILES; do
-  if [ -f "$D/capture.uc" ]; then cp "$D/$f" "$T/$f"; else uclient-fetch -q -T 30 -O "$T/$f" "$SRC/$f"; fi
-  [ -s "$T/$f" ] || { echo "Could not get $f"; exit 1; }
-done
-[ -x /etc/init.d/rmon ] && /etc/init.d/rmon stop
-cp "$T"/*.uc "$T/rmon.nft" "$T/lists.sh" "$H/"; cp "$T/rmon.init" /etc/init.d/rmon; chmod +x "$H/lists.sh" /etc/init.d/rmon
-[ -f /etc/rmon/config ] || cp "$T/rmon.conf" /etc/rmon/config
-chmod 600 /etc/rmon/config; rm -rf "$T"
-
-echo "[4/5] Router settings"
-# Offloaded connections skip the firewall: they could not be counted or blocked.
-if [ "$(uci -q get 'firewall.@defaults[0].flow_offloading')" = 1 ] || [ "$(uci -q get 'firewall.@defaults[0].flow_offloading_hw')" = 1 ]; then
-  uci set 'firewall.@defaults[0].flow_offloading=0'; uci set 'firewall.@defaults[0].flow_offloading_hw=0'; uci commit firewall; /etc/init.d/firewall restart
-fi
-# DNS queries are not logged.
-if [ "$(uci -q get 'dhcp.@dnsmasq[0].logqueries')" = 1 ]; then uci set 'dhcp.@dnsmasq[0].logqueries=0'; uci commit dhcp; /etc/init.d/dnsmasq restart; fi
-touch /etc/crontabs/root; sed -i '/rmon\/lists.sh/d' /etc/crontabs/root
-echo "*/30 * * * * $H/lists.sh" >> /etc/crontabs/root
+mkdir -p "$H"; cp "$T/blk.uc" "$T/dns.nft" "$H/"; rm -rf "$T"
+echo "* * * * * /usr/bin/ucode $H/blk.uc" >> /etc/crontabs/root
 /etc/init.d/cron enable; /etc/init.d/cron restart
-
-echo "[5/5] Start"
-/etc/init.d/rmon enable; /etc/init.d/rmon start; sleep 8
-"$H/lists.sh" force &
-nft list table inet rmon >/dev/null && echo "Done. Vault -> Router Monitor shows the router as connected within a minute. Messages: logread -e rmon"
+/usr/bin/ucode "$H/blk.uc"
+echo "Done. Vault -> Router Monitor shows who is online within a minute."
