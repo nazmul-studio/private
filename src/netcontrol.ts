@@ -44,6 +44,7 @@ const SCHEMA = [
   "CREATE TRIGGER IF NOT EXISTS net_audit_no_update BEFORE UPDATE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END",
   "CREATE TRIGGER IF NOT EXISTS net_audit_no_delete BEFORE DELETE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END",
   "CREATE TABLE IF NOT EXISTS net_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS net_online (mac TEXT PRIMARY KEY, at INTEGER NOT NULL)",
 ];
 let schemaOk = false;
 export async function ensureSchema(env: Env) {
@@ -101,6 +102,8 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
 
   if (p === "/api/net/state" && m === "GET") {
     const s = await settings(env);
+    const up = await env.DB.prepare("SELECT mac FROM net_online WHERE at>?").bind(now - 180e3).all();
+    const online = new Set((up.results as { mac: string }[]).map((x) => x.mac));
     const [cs, ds, seen, router, pays] = await Promise.all([
       env.DB.prepare("SELECT * FROM net_customers ORDER BY name COLLATE NOCASE").all(),
       env.DB.prepare("SELECT mac, customer_id, label FROM net_devices").all(),
@@ -110,9 +113,9 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
     ]);
     const devs = new Map<number, { mac: string; label: string | null }[]>();
     for (const d of ds.results as { mac: string; customer_id: number; label: string | null }[]) { const l = devs.get(d.customer_id) ?? []; l.push({ mac: d.mac, label: d.label }); devs.set(d.customer_id, l); }
-    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], ...customerStatus(c, now, s.due_day) }));
+    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], online: (devs.get(c.id) ?? []).some((d) => online.has(d.mac)), ...customerStatus(c, now, s.due_day) }));
     const owner = new Map<string, string>(); for (const c of customers) for (const d of c.devices) owner.set(d.mac, c.name);
-    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null })) });
+    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null, online: online.has(x.mac) })) });
   }
 
   if (p === "/api/net/customers" && m === "POST") {
@@ -221,6 +224,14 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   if (!(await hit(env, `rl:netr:${ipH}`, 40, 60e3))) return text("ERR rate_limited\n", 429);
   await ensureSchema(env); await ensureExtend(env);
   if (!(await routerAuth(req, env))) return text("ERR bad_key\n", 403);
+
+  // Called by /usr/bin/netctl-online once a minute: lease lines of the devices that are on the network right now.
+  if (p === "/api/net/router/online" && m === "POST") {
+    if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
+    const here = parseLeases(await req.text().catch(() => ""));
+    if (here.length) await env.DB.batch(here.map((l) => env.DB.prepare("INSERT INTO net_online(mac,at) VALUES(?,?) ON CONFLICT(mac) DO UPDATE SET at=excluded.at").bind(l.mac, now)));
+    return text("OK\n");
+  }
 
   // Called by /usr/bin/netctl-sync: a full sync once a minute (body = /tmp/dhcp.leases) and a quick poll (?fast=1, empty body) at 20 s and 40 s.
   // The quick poll sends no leases and writes nothing to the database, it only returns the lists, so a Block/Unblock from the panel

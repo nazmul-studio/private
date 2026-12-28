@@ -78,7 +78,7 @@ class NetworkControl {
   speedLine(x) { const s = this.speeds.get(x.id); return s && (s.down > 0 || s.up > 0) ? `<div class="nc-sub">⚡ Download ${esc(mbps(s.down))} · Upload ${esc(mbps(s.up))}</div>` : ''; }
   custCard(x) {
     const due = x.behind > 0 && x.fee && !fixed(x) ? ` · ${x.behind} month(s) due (৳${x.behind * x.fee})` : '';
-    return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
+    return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${x.online ? '🟢' : '⚪'} ${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
       <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}${x.fee ? `৳${esc(x.fee)}/month` : 'Free (fee 0)'}</div>
       ${x.fee && !fixed(x) ? `<div class="nc-sub">Paid through ${esc(ym(x.paid_through))}${esc(due)}</div>` : ''}
       ${this.speedLine(x)}${this.offLine(x)}
@@ -121,9 +121,9 @@ class NetworkControl {
       ${Number(x.extend_until) > 0 ? `<div class="nc-row"><button class="nc-btn bad" data-act="ext-clear" data-id="${x.id}">Remove extra time</button></div>` : ''}`);
   }
   vDevices() {
-    const s = this.d.seen;
-    return `<div class="nc-list"><div class="nc-card nc-sub">Devices seen on the router in the last 30 days. ${this.d.settings.block_unknown ? 'Block unknown devices is ON: unassigned devices get no internet and see the new-user page.' : 'Unassigned devices are not blocked (Block unknown devices is off in Settings).'}</div>
-      ${s.length ? s.map((v) => `<div class="nc-card nc-row"><div class="nc-grow"><div class="nc-name">${esc(v.host || 'Unnamed device')}</div><div class="nc-mac">${esc(v.mac)} · ${esc(v.ip)} · ${esc(ago(v.last_seen))}</div>
+    const s = [...this.d.seen].sort((a, b) => b.online - a.online), on = s.filter((v) => v.online).length;
+    return `<div class="nc-list"><div class="nc-card nc-sub">🟢 ${on} online · ⚪ ${s.length - on} offline. Devices seen on the router in the last 30 days. ${this.d.settings.block_unknown ? 'Block unknown devices is ON: unassigned devices get no internet and see the new-user page.' : 'Unassigned devices are not blocked (Block unknown devices is off in Settings).'}</div>
+      ${s.length ? s.map((v) => `<div class="nc-card nc-row"><div class="nc-grow"><div class="nc-name">${v.online ? '🟢' : '⚪'} ${esc(v.host || 'Unnamed device')}</div><div class="nc-mac">${esc(v.mac)} · ${esc(v.ip)} · ${v.online ? 'Online' : 'Offline'}</div>
         <div class="nc-sub">${v.owner ? 'Customer: ' + esc(v.owner) : '⚠️ Not assigned'}</div></div>${v.owner ? '' : `<button class="nc-btn" data-act="add" data-mac="${esc(v.mac)}" data-host="${esc(v.host)}">Add as customer</button>`}</div>`).join('') : '<div class="nc-card nc-empty">The router has not reported yet. Set it up in the Router tab first.</div>'}</div>`;
   }
   async loadPayments() {
