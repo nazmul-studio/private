@@ -1,7 +1,7 @@
 {
   "name": "private",
   "keep_vars": true,
-  "main": "src/site-rules.ts",
+  "main": "src/usage-entry.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
