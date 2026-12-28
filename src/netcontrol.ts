@@ -140,7 +140,7 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
       return json({ ok: true, ...customerStatus({ ...c, extend_until: until }, now, s.due_day) });
     }
     if (cm[2] === "/pay" && m === "POST") { // record a cash payment: extends paid_through by N months
-      const b = await body(), months = Number(b.months ?? 1), amount = b.amount === undefined || b.amount === "" ? c.fee * months : Number(b.amount);
+      const b = await body(), months = Number(b.months ?? 1), amount = Number(c.fee) === 0 ? 0 : b.amount === undefined || b.amount === "" ? c.fee * months : Number(b.amount); // a free customer never adds money
       if (!Number.isInteger(months) || months < 1 || months > 24) return bad("months");
       if (!Number.isInteger(amount) || amount < 0 || amount > 10000000) return bad("amount");
       // A customer more than a year behind starts again from last month instead of paying off every old month.

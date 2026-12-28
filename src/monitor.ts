@@ -22,7 +22,7 @@ const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { sta
 const hit = async (env: Env, name: string, limit: number, win: number) => ((await (await env.SECURITY.get(env.SECURITY.idFromName(name)).fetch(`https://do/hit?limit=${limit}&win=${win}`, { method: "POST" })).json()) as { ok: boolean }).ok;
 const all = async <T>(q: { all(): Promise<{ results: unknown[] }> }) => (await q.all()).results as T[];
 const MAX_RULES = 500, SCAN = 4000, ROWS = 60, STREAM_MS = 110e3, STREAM_STEP = 5e3;
-const retention = (env: Env) => envInt(env.MONITOR_RETENTION_DAYS, 30, 1, 365);
+const retention = (_env: Env) => 1; // only today is kept
 const dailyLimit = (env: Env) => envInt(env.MONITOR_DAILY_LIMIT, 40000, 1000, 500000);
 
 // Same statements as migrations/0017_router_monitor.sql, applied on first use so the section works even if the migration was not run by hand.
@@ -232,10 +232,10 @@ export async function handleMonitorRouter(req: Request, env: Env): Promise<Respo
 
 /** Hourly cleanup (entry.ts scheduled). Removes log rows and day totals older than MONITOR_RETENTION_DAYS. */
 export async function monitorCleanup(env: Env): Promise<void> {
-  const day = dayOf(Date.now()) - retention(env);
+  const day = dayOf(Date.now()) - retention(env) + 1; // retention 1 = only today is kept
   const has = await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='monitor_logs'").first(); if (!has) return;
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM monitor_logs WHERE id IN (SELECT id FROM monitor_logs ORDER BY id LIMIT 3000) AND last_at<?").bind(dayStart(day)),
+    env.DB.prepare("DELETE FROM monitor_logs WHERE last_at<?").bind(dayStart(day)),
     env.DB.prepare("DELETE FROM monitor_days WHERE day<?").bind(day),
   ]);
 }
