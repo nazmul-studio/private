@@ -26,6 +26,15 @@ export default {
       console.error("net_usage_error", (e as Error).message);
       return new Response('{"error":"server_error"}', { status: 500, headers: { "Content-Type": "application/json" } });
     }
+    // The app page gets one extra script, which adds the "Online" tab to Network Control.
+    if (req.method === "GET" && (url.pathname === "/app" || url.pathname === "/app.html")) {
+      const headers = new Headers(req.headers);
+      headers.delete("If-None-Match"); // a 304 would keep a cached copy without the script
+      headers.delete("If-Modified-Since");
+      const res = await base.fetch(new Request(req, { headers }) as typeof req, env, ctx);
+      if (res.status !== 200 || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
+      return new HTMLRewriter().on("body", { element(el) { el.append('<script type="module" src="/assets/net/online-tab.js"></script>', { html: true }); } }).transform(res);
+    }
     return base.fetch(req, env, ctx);
   },
 };
