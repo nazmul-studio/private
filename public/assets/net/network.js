@@ -22,6 +22,7 @@ const SOON = 3 * 86400e3;
 // datetime-local value in Dhaka time, and back.
 const toLocal = (ms) => new Date(ms + 6 * 3600e3).toISOString().slice(0, 16);
 const fromLocal = (v) => Date.parse(v + ':00+06:00');
+const size = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`;
 const ST = { active: 'Active', expired: 'Expired', blocked: 'Blocked', disabled: 'Disabled' };
 const ERR = { mac_taken: 'This MAC already belongs to another customer', invalid: 'Invalid data', rate_limited: 'Too many requests, try again shortly', limit: 'Maximum 500 customers', not_found: 'Not found' };
 const FIELD = { until: 'Date and time', at: 'Date and time', add: 'Time change', speed: 'Speed (0 to 1000 Mbps)', expire_at: 'Net on until', days: 'Days', name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info', new_title: 'New-user page title', new_message: 'New-user page message', contact: 'Contact number' };
@@ -54,7 +55,7 @@ class NetworkControl {
   render() {
     const d = this.d, c = this.counts(), r = d.router;
     const online = r && r.last_sync && Date.now() - r.last_sync < 5 * 60e3;
-    const tabs = [['customers', 'Customers'], ['devices', 'Devices'], ['payments', 'Payments'], ['router', 'Router'], ['settings', 'Settings']];
+    const tabs = [['customers', 'Customers'], ['online', 'Online'], ['devices', 'Devices'], ['payments', 'Payments'], ['router', 'Router'], ['settings', 'Settings']];
     this.host.innerHTML = `<div class="nc">
       <div class="nc-card nc-head"><div><h2 class="nc-title">Network Control</h2>
         <div class="nc-sub">Router: ${r ? (online ? '🟢 Connected' : '🔴 Offline') + ` · last sync ${esc(ago(r.last_sync))}` : 'not set up yet'} · unpaid customers are blocked automatically on day ${esc(d.settings.due_day)} of each month · block, speed and time changes reach the router within about 20 seconds</div></div>
@@ -66,7 +67,7 @@ class NetworkControl {
       <div id="nc-body">${this.body()}</div></div>`;
     if (this.tab === 'payments') this.loadPayments();
   }
-  body() { return ({ customers: () => this.vCustomers(), devices: () => this.vDevices(), payments: () => '<div class="nc-card nc-empty" id="nc-pay">Loading…</div>', router: () => this.vRouter(), settings: () => this.vSettings() })[this.tab](); }
+  body() { return ({ customers: () => this.vCustomers(), online: () => this.vOnline(), devices: () => this.vDevices(), payments: () => '<div class="nc-card nc-empty" id="nc-pay">Loading…</div>', router: () => this.vRouter(), settings: () => this.vSettings() })[this.tab](); }
   vCustomers() {
     const q = this.q.toLowerCase(), soon = (x) => x.status === 'active' && x.off_at && x.off_at - Date.now() < SOON,
       list = this.d.customers.filter((x) => (this.filter === 'all' || (this.filter === 'due' ? x.status !== 'active' : this.filter === 'soon' ? soon(x) : x.status === 'active')) && (!q || x.name.toLowerCase().includes(q) || (x.phone || '').includes(q) || x.devices.some((v) => v.mac.includes(q))));
@@ -119,6 +120,16 @@ class NetworkControl {
       <label class="nc-lbl">Or keep the net on until (Bangladesh time)<input class="nc-in" type="datetime-local" name="until" value="${esc(toLocal(base + 86400e3))}"></label>
       <div class="nc-row"><button class="nc-btn pri nc-grow" data-act="ext-until" data-id="${x.id}">Save date</button><button class="nc-btn" data-act="close">Cancel</button></div>
       ${Number(x.extend_until) > 0 ? `<div class="nc-row"><button class="nc-btn bad" data-act="ext-clear" data-id="${x.id}">Remove extra time</button></div>` : ''}`);
+  }
+  vOnline() {
+    const d = this.d, loose = d.seen.filter((v) => !v.owner && (v.online || v.down + v.up > 0));
+    const all = [...d.customers.map((c) => ({ name: c.name, ...c })), ...loose.map((v) => ({ name: `${v.host || v.mac} (not assigned)`, ...v }))]
+      .sort((a, b) => b.online - a.online || b.down + b.up - (a.down + a.up));
+    const line = (x) => `↓ ${size(x.down)} download · ↑ ${size(x.up)} upload · Total ${size(x.down + x.up)}`;
+    return `<div class="nc-list"><div class="nc-card nc-item"><div class="nc-name">This month: ${size(d.total.down + d.total.up)}</div>
+      <div class="nc-sub">${line(d.total)}</div><div class="nc-sub">🟢 ${d.seen.filter((v) => v.online).length} device(s) online now. Resets on the 1st of every month.</div></div>
+      ${all.map((x) => `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${esc(x.name)}</span><span class="nc-pill ${x.online ? 'active' : 'disabled'}">${x.online ? 'Online' : 'Offline'}</span></div>
+        <div class="nc-sub">${line(x)}</div></div>`).join('')}</div>`;
   }
   vDevices() {
     const s = [...this.d.seen].sort((a, b) => b.online - a.online), on = s.filter((v) => v.online).length;
@@ -238,7 +249,7 @@ class NetworkControl {
   onInput(e) { if (e.target.matches('[data-q]')) { this.q = e.target.value; const pos = e.target.selectionStart; this.host.querySelector('#nc-body').innerHTML = this.vCustomers(); const i = this.host.querySelector('[data-q]'); i.focus(); i.setSelectionRange(pos, pos); } }
   async onClick(e) {
     const t = e.target.closest('[data-act],[data-tab-nc],[data-filter]'); if (!t) return;
-    if (t.dataset.tabNc) { this.tab = t.dataset.tabNc; this.render(); return; }
+    if (t.dataset.tabNc) { this.tab = t.dataset.tabNc; this.render(); if (this.tab === 'online') this.load(); return; }
     if (t.dataset.filter) { this.filter = t.dataset.filter; this.host.querySelector('#nc-body').innerHTML = this.vCustomers(); return; }
     const a = t.dataset.act, id = t.dataset.id;
     try {
