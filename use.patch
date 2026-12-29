@@ -1,0 +1,76 @@
+diff --git a/public/assets/net/network.js b/public/assets/net/network.js
+--- a/public/assets/net/network.js
++++ b/public/assets/net/network.js
+@@ -24,2 +24,3 @@ const toLocal = (ms) => new Date(ms + 6 * 3600e3).toISOString().slice(0, 16);
+ const fromLocal = (v) => Date.parse(v + ':00+06:00');
++const size = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`;
+ const ST = { active: 'Active', expired: 'Expired', blocked: 'Blocked', disabled: 'Disabled' };
+@@ -56,3 +57,3 @@ class NetworkControl {
+     const online = r && r.last_sync && Date.now() - r.last_sync < 5 * 60e3;
+-    const tabs = [['customers', 'Customers'], ['devices', 'Devices'], ['payments', 'Payments'], ['router', 'Router'], ['settings', 'Settings']];
++    const tabs = [['customers', 'Customers'], ['online', 'Online'], ['devices', 'Devices'], ['payments', 'Payments'], ['router', 'Router'], ['settings', 'Settings']];
+     this.host.innerHTML = `<div class="nc">
+@@ -68,3 +69,3 @@ class NetworkControl {
+   }
+-  body() { return ({ customers: () => this.vCustomers(), devices: () => this.vDevices(), payments: () => '<div class="nc-card nc-empty" id="nc-pay">Loading…</div>', router: () => this.vRouter(), settings: () => this.vSettings() })[this.tab](); }
++  body() { return ({ customers: () => this.vCustomers(), online: () => this.vOnline(), devices: () => this.vDevices(), payments: () => '<div class="nc-card nc-empty" id="nc-pay">Loading…</div>', router: () => this.vRouter(), settings: () => this.vSettings() })[this.tab](); }
+   vCustomers() {
+@@ -122,2 +123,12 @@ class NetworkControl {
+   }
++  vOnline() {
++    const d = this.d, loose = d.seen.filter((v) => !v.owner && (v.online || v.down + v.up > 0));
++    const all = [...d.customers.map((c) => ({ name: c.name, ...c })), ...loose.map((v) => ({ name: `${v.host || v.mac} (not assigned)`, ...v }))]
++      .sort((a, b) => b.online - a.online || b.down + b.up - (a.down + a.up));
++    const line = (x) => `↓ ${size(x.down)} download · ↑ ${size(x.up)} upload · Total ${size(x.down + x.up)}`;
++    return `<div class="nc-list"><div class="nc-card nc-item"><div class="nc-name">This month: ${size(d.total.down + d.total.up)}</div>
++      <div class="nc-sub">${line(d.total)}</div><div class="nc-sub">🟢 ${d.seen.filter((v) => v.online).length} device(s) online now. Resets on the 1st of every month.</div></div>
++      ${all.map((x) => `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${esc(x.name)}</span><span class="nc-pill ${x.online ? 'active' : 'disabled'}">${x.online ? 'Online' : 'Offline'}</span></div>
++        <div class="nc-sub">${line(x)}</div></div>`).join('')}</div>`;
++  }
+   vDevices() {
+@@ -240,3 +251,3 @@ class NetworkControl {
+     const t = e.target.closest('[data-act],[data-tab-nc],[data-filter]'); if (!t) return;
+-    if (t.dataset.tabNc) { this.tab = t.dataset.tabNc; this.render(); return; }
++    if (t.dataset.tabNc) { this.tab = t.dataset.tabNc; this.render(); if (this.tab === 'online') this.load(); return; }
+     if (t.dataset.filter) { this.filter = t.dataset.filter; this.host.querySelector('#nc-body').innerHTML = this.vCustomers(); return; }
+diff --git a/src/netcontrol.ts b/src/netcontrol.ts
+--- a/src/netcontrol.ts
++++ b/src/netcontrol.ts
+@@ -47,2 +47,3 @@ const SCHEMA = [
+   "CREATE TABLE IF NOT EXISTS net_online (mac TEXT PRIMARY KEY, at INTEGER NOT NULL)",
++  "CREATE TABLE IF NOT EXISTS net_usage (mac TEXT NOT NULL, month TEXT NOT NULL, down INTEGER NOT NULL, up INTEGER NOT NULL, PRIMARY KEY (mac, month))",
+ ];
+@@ -51,3 +52,3 @@ export async function ensureSchema(env: Env) {
+   if (schemaOk) return;
+-  try { await env.DB.prepare("SELECT 1 FROM net_kv LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
++  try { await env.DB.prepare("SELECT 1 FROM net_usage LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
+   await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
+@@ -106,2 +107,5 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
+     const online = new Set((up.results as { mac: string }[]).map((x) => x.mac));
++    const used = await env.DB.prepare("SELECT mac, down, up FROM net_usage WHERE month=?").bind(dhakaNow(now).ym).all();
++    const use = new Map((used.results as { mac: string; down: number; up: number }[]).map((x) => [x.mac, x]));
++    const sum = (macs: string[]) => macs.reduce((t, m) => ({ down: t.down + (use.get(m)?.down ?? 0), up: t.up + (use.get(m)?.up ?? 0) }), { down: 0, up: 0 });
+     const [cs, ds, seen, router, pays] = await Promise.all([
+@@ -115,5 +119,5 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
+     for (const d of ds.results as { mac: string; customer_id: number; label: string | null }[]) { const l = devs.get(d.customer_id) ?? []; l.push({ mac: d.mac, label: d.label }); devs.set(d.customer_id, l); }
+-    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], online: (devs.get(c.id) ?? []).some((d) => online.has(d.mac)), ...customerStatus(c, now, s.due_day) }));
++    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], online: (devs.get(c.id) ?? []).some((d) => online.has(d.mac)), ...sum((devs.get(c.id) ?? []).map((d) => d.mac)), ...customerStatus(c, now, s.due_day) }));
+     const owner = new Map<string, string>(); for (const c of customers) for (const d of c.devices) owner.set(d.mac, c.name);
+-    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null, online: online.has(x.mac) })) });
++    return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null, online: online.has(x.mac), ...sum([x.mac]) })), total: sum([...use.keys()]) });
+   }
+@@ -230,4 +234,12 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
+     if (Number(req.headers.get("content-length") ?? 0) > 65536) return text("ERR too_large\n", 413);
+-    const here = parseLeases(await req.text().catch(() => ""));
+-    if (here.length) await env.DB.batch(here.map((l) => env.DB.prepare("INSERT INTO net_online(mac,at) VALUES(?,?) ON CONFLICT(mac) DO UPDATE SET at=excluded.at").bind(l.mac, now)));
++    // Line: "<1 = here now, else 0> mac ip host <bytes down> <bytes up>", the bytes since the last report. Only this month is kept.
++    const rows = (await req.text().catch(() => "")).split("\n"), month = dhakaNow(now).ym;
++    const q = rows.flatMap((line) => {
++      const l = parseLeases(line)[0], f = line.trim().split(/\s+/); if (!l) return [];
++      const down = Number(f[4]) || 0, up = Number(f[5]) || 0, out = [];
++      if (f[0] !== "0") out.push(env.DB.prepare("INSERT INTO net_online(mac,at) VALUES(?,?) ON CONFLICT(mac) DO UPDATE SET at=excluded.at").bind(l.mac, now));
++      if (down >= 0 && up >= 0 && down + up > 0 && down + up < 1e12) out.push(env.DB.prepare("INSERT INTO net_usage(mac,month,down,up) VALUES(?,?,?,?) ON CONFLICT(mac,month) DO UPDATE SET down=down+excluded.down, up=up+excluded.up").bind(l.mac, month, down, up));
++      return out;
++    }).slice(0, 512);
++    await env.DB.batch([env.DB.prepare("DELETE FROM net_usage WHERE month<?").bind(month), ...q]);
+     return text("OK\n");
