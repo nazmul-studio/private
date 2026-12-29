@@ -39,3 +39,9 @@ textarea.nc-in{min-height:70px;resize:vertical}
 .nc-toast.err{background:var(--bad,#ffb4b4)}
 .nc-hidden{display:none!important}
 @media (max-width:520px){.nc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.nc-grid2{grid-template-columns:1fr}}
+@media (max-width:520px){
+  .nc-tabs{flex-wrap:wrap;overflow-x:visible}
+  .nc-tab{flex:1 1 auto;padding:7px 10px;font-size:12px}
+  .nc-row{align-items:flex-start}
+  .nc-row .nc-in{min-width:0}
+}

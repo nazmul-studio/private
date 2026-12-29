@@ -53,7 +53,7 @@ body.vault-body select option{background:#0b1028!important;color:#f1f5f9!importa
 
 /* Permanent sidebar. */
 #sidebar.vault-sidebar{
-  width:264px!important;padding:20px 14px 16px!important;transform:translateX(0)!important;
+  width:264px!important;padding:20px 14px 16px!important;transform:translateX(0)!important;translate:0 0!important;
   background:linear-gradient(180deg,rgba(15,18,48,.94),rgba(5,8,24,.94))!important;
   border-right:1px solid rgba(148,163,255,.18)!important;box-shadow:18px 0 60px -35px rgba(0,0,0,.9)!important;
   -webkit-backdrop-filter:blur(28px)!important;backdrop-filter:blur(28px)!important;z-index:50!important;
@@ -129,7 +129,7 @@ body.vault-body select option{background:#0b1028!important;color:#f1f5f9!importa
 #vault-main button.vault-icon-button svg{width:17px!important;height:17px!important}
 #vault-main button.vault-upload-button{display:flex!important;align-items:center!important;justify-content:center!important;gap:6px!important;height:38px!important;padding:0 13px!important;border-radius:11px!important;border:1px solid rgba(168,85,247,.38)!important;background:linear-gradient(135deg,rgba(168,85,247,.26),rgba(59,130,246,.22))!important;color:#fff!important;box-shadow:0 0 20px -8px rgba(168,85,247,.5)!important;font-size:11px!important;font-weight:650!important;cursor:pointer!important}
 #vault-main button.vault-upload-button svg{width:15px!important;height:15px!important}
-.mobile-menu-button{display:none!important}
+#vault-main button.mobile-menu-button{display:none!important}
 .theme-sun{display:none!important}
 html[data-theme="light"] .theme-sun{display:block!important}html[data-theme="light"] .theme-moon{display:none!important}
 .notification-wrap{position:relative!important}
@@ -211,8 +211,8 @@ html[data-theme="light"] .calendar-day{color:#64748b!important}html[data-theme="
 /* Portrait phones keep a compact, desktop-like rail instead of a cropped desktop page. */
 @media(max-width:1100px){.vault-shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.vault-hero{grid-template-columns:minmax(0,1fr) 260px!important;padding:24px!important}}
 @media(max-width:767px){
-  #sidebar.vault-sidebar{width:76px!important;padding:14px 9px!important;transform:translateX(0)!important;overflow-y:auto!important;overflow-x:hidden!important}
-  #sidebar.vault-sidebar .sidebar-top{gap:12px!important}.vault-brand{justify-content:center!important;padding:0 0 4px!important}.vault-brand-copy,.nav-label,.nav-sub{display:none!important}
+  #sidebar.vault-sidebar{width:76px!important;padding:14px 9px!important;transform:translateX(0)!important;translate:0 0!important;overflow-y:auto!important;overflow-x:hidden!important}
+  #sidebar.vault-sidebar .sidebar-top{gap:12px!important}.vault-brand{justify-content:center!important;padding:0 0 4px!important}#sidebar .vault-brand-copy,#sidebar .nav-label,#sidebar .nav-sub{display:none!important}
   .vault-logo{width:38px!important;height:38px!important;border-radius:12px!important}.vault-logo svg{width:21px!important;height:21px!important}
   #sidebar nav.vault-nav{gap:5px!important}#sidebar .nav-btn{justify-content:center!important;height:42px!important;padding:0!important}#sidebar .nav-btn .nav-icon{width:19px!important;height:19px!important}
   #sidebar .nb{top:3px!important;right:5px!important;min-width:14px!important;height:14px!important;font-size:8px!important;line-height:14px!important}
@@ -232,3 +232,97 @@ html[data-theme="light"] .calendar-day{color:#64748b!important}html[data-theme="
 }
 @media(max-width:420px){.vault-shortcut-grid{grid-template-columns:1fr!important}.vault-topbar-actions .theme-button{display:none!important}.vault-hero-title{font-size:24px!important}}
 @media(prefers-reduced-motion:reduce){#sidebar.vault-sidebar,#vault-main button.vault-shortcut,#vault-main button.vault-primary-button{transition:none!important}}
+
+/* Fix legacy display/badge conflicts without changing any vault behavior. */
+body.vault-body .hidden{display:none!important}
+#view-cards [class*="bg-[#3985FF]"]:not(button){background:rgba(59,130,246,.14)!important;border-color:rgba(59,130,246,.28)!important;color:#93c5fd!important}
+#view-cards button[class*="bg-[#3985FF]"]{background:linear-gradient(135deg,#7c3aed,#2563eb)!important;border-color:rgba(168,85,247,.50)!important;color:#fff!important}
+#files-drop-area{min-height:104px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:8px!important;border-radius:16px!important;border-color:rgba(168,85,247,.30)!important;background:rgba(99,102,241,.06)!important;color:#a5b4fc!important;cursor:pointer!important}
+#files-drop-area svg{width:28px!important;height:28px!important}
+#files-drop-area::after{content:"Drop files here or tap to upload";font-size:11px!important;color:#94a3b8!important}
+#vault-main button.theme-button{display:grid!important}
+#files-empty-title,#empty-state-title{display:block!important;margin-top:10px!important;color:#94a3b8!important;font-size:11px!important;font-weight:650!important;letter-spacing:.08em!important}
+
+/* The expanded mobile tool list must scroll inside the rail, never overlap the profile. */
+@media(max-width:767px){
+  #sidebar.vault-sidebar .sidebar-top{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important}
+  #sidebar.vault-sidebar .sidebar-bottom{flex:0 0 auto!important;margin-top:0!important}
+}
+
+/* Light glass theme. These overrides intentionally live after the dark shell so
+   the legacy monochrome theme cannot leave white text on white surfaces. */
+html[data-theme="light"]{--g1:rgba(99,102,241,.08);--g2:rgba(255,255,255,.72);--ln:rgba(99,102,241,.20);--mu:#64748b;--ok:#047857;--bad:#be123c}
+html[data-theme="light"] body.vault-body{color:#1e293b!important}
+html[data-theme="light"] body.vault-body .text-white,html[data-theme="light"] body.vault-body .text-slate-100,html[data-theme="light"] body.vault-body .text-slate-200,html[data-theme="light"] body.vault-body [class*="text-[#F1F3F7]"]{color:#1e293b!important}
+html[data-theme="light"] body.vault-body .text-slate-300,html[data-theme="light"] body.vault-body [class*="text-[#A5AFBF]"]{color:#475569!important}
+html[data-theme="light"] body.vault-body .text-slate-400,html[data-theme="light"] body.vault-body .text-slate-500{color:#64748b!important}
+html[data-theme="light"] body.vault-body .text-slate-600,html[data-theme="light"] body.vault-body .text-slate-700{color:#94a3b8!important}
+html[data-theme="light"] body.vault-body .text-cyan-300,html[data-theme="light"] body.vault-body .text-cyan-400,html[data-theme="light"] body.vault-body .text-sky-400,html[data-theme="light"] body.vault-body .text-blue-300,html[data-theme="light"] body.vault-body .text-blue-400,html[data-theme="light"] body.vault-body .text-purple-300,html[data-theme="light"] body.vault-body .text-purple-400,html[data-theme="light"] body.vault-body [class*="text-[#3985FF]"],html[data-theme="light"] body.vault-body [class*="text-[#16B8D4]"],html[data-theme="light"] body.vault-body [class*="text-[#795CFF]"]{color:#4f46e5!important}
+html[data-theme="light"] body.vault-body .text-amber-300,html[data-theme="light"] body.vault-body .text-amber-400,html[data-theme="light"] body.vault-body [class*="text-[#F2AD45]"]{color:#a16207!important}
+html[data-theme="light"] body.vault-body .text-emerald-400,html[data-theme="light"] body.vault-body [class*="text-[#20C982]"]{color:#047857!important}
+html[data-theme="light"] body.vault-body .text-rose-200,html[data-theme="light"] body.vault-body .text-rose-300,html[data-theme="light"] body.vault-body .text-rose-400,html[data-theme="light"] body.vault-body [class*="text-[#ED727C]"]{color:#be123c!important}
+html[data-theme="light"] body.vault-body .glass-card,html[data-theme="light"] body.vault-body [class*="bg-[#242B39]"],html[data-theme="light"] body.vault-body [class*="bg-[#1C2230]"],html[data-theme="light"] body.vault-body [class*="bg-[#171B25]"],html[data-theme="light"] body.vault-body [class*="bg-[#2B3343]"],html[data-theme="light"] body.vault-body [class*="bg-[#040817]"],html[data-theme="light"] body.vault-body [class*="bg-[#040816]"],html[data-theme="light"] body.vault-body [class*="bg-[#030614]"],html[data-theme="light"] body.vault-body [class*="bg-[#030612]"],html[data-theme="light"] body.vault-body [class*="bg-[#030712]"]{background:linear-gradient(145deg,rgba(255,255,255,.94),rgba(248,250,252,.90))!important;border-color:rgba(99,102,241,.20)!important;box-shadow:0 12px 34px -24px rgba(30,41,59,.28),inset 0 1px 0 rgba(255,255,255,.8)!important}
+html[data-theme="light"] body.vault-body [class*="bg-blue-950"],html[data-theme="light"] body.vault-body [class*="bg-cyan-950"],html[data-theme="light"] body.vault-body [class*="bg-slate-900"],html[data-theme="light"] body.vault-body [class*="bg-slate-800"],html[data-theme="light"] body.vault-body [class*="bg-amber-950"],html[data-theme="light"] body.vault-body [class*="bg-emerald-950"],html[data-theme="light"] body.vault-body [class*="bg-purple-950"]{background:rgba(99,102,241,.07)!important;border-color:rgba(99,102,241,.16)!important}
+html[data-theme="light"] #globe-host{background:#030614!important;border-color:rgba(148,163,255,.30)!important}
+html[data-theme="light"] #map-idle-title{color:#f1f5f9!important}html[data-theme="light"] #map-idle-sub{color:#cbd5e1!important}
+html[data-theme="light"] body.vault-body input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),html[data-theme="light"] body.vault-body select,html[data-theme="light"] body.vault-body textarea{background:rgba(255,255,255,.92)!important;border-color:rgba(99,102,241,.24)!important;color:#1e293b!important;box-shadow:none!important}
+html[data-theme="light"] body.vault-body input::placeholder,html[data-theme="light"] body.vault-body textarea::placeholder{color:#64748b!important}
+html[data-theme="light"] body.vault-body select option{background:#fff!important;color:#1e293b!important}
+html[data-theme="light"] body.vault-body button:not(.pv-sw):not(.vx-chk):not(.vx-act):not(.vx-lbclose):not(.eye):not(.nav-btn):not(.pv-icon):not(.pv-chip){background:rgba(99,102,241,.08)!important;border:1px solid rgba(99,102,241,.20)!important;color:#334155!important;box-shadow:none!important}
+
+/* Sidebar and top bar. */
+html[data-theme="light"] #sidebar.vault-sidebar{background:rgba(255,255,255,.90)!important;border-color:rgba(99,102,241,.18)!important;box-shadow:18px 0 60px -35px rgba(30,41,59,.22)!important}
+html[data-theme="light"] #sidebar .nav-btn{color:#475569!important}html[data-theme="light"] #sidebar .nav-btn:hover{background:rgba(99,102,241,.09)!important;color:#4c1d95!important}
+html[data-theme="light"] #sidebar .nav-btn.nav-active{background:linear-gradient(135deg,rgba(168,85,247,.18),rgba(59,130,246,.14))!important;border-color:rgba(124,58,237,.42)!important;color:#4c1d95!important;box-shadow:none!important}
+html[data-theme="light"] #sidebar .nav-sub,html[data-theme="light"] .vault-brand-copy span,html[data-theme="light"] .profile-copy span,html[data-theme="light"] .vault-more summary{color:#64748b!important}
+html[data-theme="light"] .vault-brand-copy strong,html[data-theme="light"] .profile-copy strong{color:#1e293b!important}
+html[data-theme="light"] .vault-more summary:hover,html[data-theme="light"] .vault-more[open] summary{color:#4c1d95!important;background:rgba(99,102,241,.07)!important}
+html[data-theme="light"] .security-card{background:rgba(236,253,245,.82)!important;border-color:rgba(5,150,105,.22)!important}
+html[data-theme="light"] .security-card strong{color:#047857!important}html[data-theme="light"] .security-card span{color:#64748b!important}
+html[data-theme="light"] #sidebar .profile-trigger{background:rgba(255,255,255,.78)!important;border-color:rgba(99,102,241,.20)!important;color:#1e293b!important;box-shadow:none!important}
+html[data-theme="light"] #sidebar .profile-menu{background:rgba(255,255,255,.98)!important;border-color:rgba(99,102,241,.22)!important;box-shadow:0 18px 45px rgba(30,41,59,.18)!important}
+html[data-theme="light"] #sidebar .profile-menu button{background:transparent!important;color:#475569!important;box-shadow:none!important}html[data-theme="light"] #sidebar .profile-menu button:hover{background:rgba(99,102,241,.10)!important;color:#4c1d95!important}
+html[data-theme="light"] .profile-menu-head strong,html[data-theme="light"] .notification-head strong{color:#1e293b!important}html[data-theme="light"] .profile-menu-head span,html[data-theme="light"] .notification-head span{color:#64748b!important}
+html[data-theme="light"] #vault-main .vault-topbar{background:rgba(255,255,255,.86)!important;border-color:rgba(99,102,241,.16)!important}
+html[data-theme="light"] #vault-main #searchInput{background:rgba(255,255,255,.92)!important;color:#1e293b!important;border-color:rgba(99,102,241,.24)!important;box-shadow:none!important}
+html[data-theme="light"] #vault-main #searchInput::placeholder{color:#64748b!important}
+html[data-theme="light"] .vault-search kbd{background:rgba(241,245,249,.92)!important;border-color:rgba(99,102,241,.18)!important;color:#64748b!important}
+html[data-theme="light"] #vault-main button.vault-icon-button{background:rgba(255,255,255,.80)!important;border-color:rgba(99,102,241,.20)!important;color:#4f46e5!important;box-shadow:none!important}
+html[data-theme="light"] #vault-main button.vault-upload-button{background:linear-gradient(135deg,#7c3aed,#2563eb)!important;border-color:rgba(124,58,237,.42)!important;color:#fff!important;box-shadow:0 8px 20px -12px rgba(124,58,237,.55)!important}
+html[data-theme="light"] #vault-main .notification-panel{background:rgba(255,255,255,.98)!important;border-color:rgba(99,102,241,.22)!important;box-shadow:0 20px 55px rgba(30,41,59,.18)!important}
+html[data-theme="light"] .notification-item strong{color:#1e293b!important}html[data-theme="light"] .notification-item p{color:#64748b!important}
+html[data-theme="light"] #vault-main .notification-panel>button{background:rgba(99,102,241,.09)!important;color:#4c1d95!important;box-shadow:none!important}
+
+/* Hero, calendar and shortcut cards. */
+html[data-theme="light"] .vault-hero{background:#eef2ff!important;border-color:rgba(99,102,241,.22)!important;box-shadow:0 20px 55px -35px rgba(30,41,59,.30)!important}
+html[data-theme="light"] .vault-hero::before{opacity:.22!important}
+html[data-theme="light"] .vault-hero::after{background:linear-gradient(90deg,rgba(239,242,255,.97),rgba(239,242,255,.82) 58%,rgba(239,242,255,.48))!important}
+html[data-theme="light"] .vault-hero-title,html[data-theme="light"] .vault-hero-subtitle{color:#1e293b!important;text-shadow:none!important}
+html[data-theme="light"] .vault-hero-kicker,html[data-theme="light"] .vault-hero-tagline,html[data-theme="light"] .vault-section-heading h2,html[data-theme="light"] .section-eyebrow{color:#4c1d95!important}
+html[data-theme="light"] .vault-hero-tagline span,html[data-theme="light"] .section-note{color:#64748b!important}
+html[data-theme="light"] .vault-calendar{background:rgba(255,255,255,.90)!important;border-color:rgba(99,102,241,.22)!important;box-shadow:0 16px 38px -28px rgba(30,41,59,.28)!important}
+html[data-theme="light"] .calendar-head time,html[data-theme="light"] .calendar-head span:first-child{color:#1e293b!important}
+html[data-theme="light"] .calendar-weekdays span,html[data-theme="light"] .calendar-day{color:#64748b!important}
+html[data-theme="light"] .calendar-day.outside{color:#94a3b8!important}html[data-theme="light"] .calendar-day.is-today{color:#fff!important}
+html[data-theme="light"] #vault-main button.vault-shortcut{background:rgba(255,255,255,.84)!important;border-color:rgba(99,102,241,.20)!important;color:#1e293b!important;box-shadow:0 10px 26px -22px rgba(30,41,59,.25)!important}
+html[data-theme="light"] #vault-main button.vault-shortcut:hover{background:rgba(237,233,254,.92)!important;border-color:rgba(124,58,237,.36)!important}
+html[data-theme="light"] #vault-main button.vault-shortcut strong{color:#1e293b!important}html[data-theme="light"] #vault-main button.vault-shortcut small,html[data-theme="light"] .shortcut-arrow{color:#64748b!important}
+
+/* Network and Card Vault use the same light surfaces without changing their handlers. */
+html[data-theme="light"] .nc-tab{color:#475569!important}html[data-theme="light"] .nc-tab.on{background:#4f46e5!important;color:#fff!important;border-color:#4f46e5!important}
+html[data-theme="light"] .nc-btn{color:#334155!important;background:rgba(99,102,241,.08)!important;border-color:rgba(99,102,241,.20)!important}
+html[data-theme="light"] .nc-btn.pri{background:linear-gradient(135deg,#7c3aed,#2563eb)!important;color:#fff!important;border-color:transparent!important}
+html[data-theme="light"] .nc-in{color:#1e293b!important;background:rgba(255,255,255,.92)!important;border-color:rgba(99,102,241,.22)!important}
+html[data-theme="light"] .nc-sheet{background:#fff!important;color:#1e293b!important;border-color:rgba(99,102,241,.22)!important}
+html[data-theme="light"] #view-cards [class*="bg-[#3985FF]"]:not(button){background:rgba(37,99,235,.10)!important;border-color:rgba(37,99,235,.25)!important;color:#2563eb!important}
+
+/* The media viewer stays dark in either shell theme for accurate image colors. */
+html[data-theme="light"] #lightbox .text-white,html[data-theme="light"] #lightbox .text-slate-100,html[data-theme="light"] #lightbox .text-slate-200{color:#f8fafc!important}
+html[data-theme="light"] #lightbox .text-slate-300{color:#cbd5e1!important}html[data-theme="light"] #lightbox .text-slate-400,html[data-theme="light"] #lightbox .text-slate-500{color:#94a3b8!important}
+
+/* Keep data visualization visible on light surfaces and preserve JS-driven bar colors. */
+html[data-theme="light"] [id^="gauge-"][id$="-ring"],html[data-theme="light"] #storage-ring-circle{stroke:#6366f1!important}
+html[data-theme="light"] #ringGradCyan stop:first-child{stop-color:#8b5cf6!important}html[data-theme="light"] #ringGradCyan stop:last-child{stop-color:#3b82f6!important}
+html[data-theme="light"] circle[stroke="#0b132b"],html[data-theme="light"] circle[stroke="#0a1228"]{stroke:rgba(99,102,241,.16)!important}
+html[data-theme="light"] #storage-used-bar{background:linear-gradient(90deg,#8b5cf6,#3b82f6)!important}
+html[data-theme="light"] #traffic-bars div{background:linear-gradient(to top,#6366f1,#c4b5fd)}

@@ -356,3 +356,32 @@
 }
 @media (hover:none){#view-ai .pai-acts{opacity:1}}
 @media (prefers-reduced-motion:reduce){#view-ai *,#view-ai *::before,#view-ai *::after{animation:none!important;transition:none!important}}
+
+/* Narrow vault screens: keep status and actions readable instead of collapsing text columns. */
+@media (max-width:640px){
+  #view-ai .pai-top{flex-wrap:wrap;gap:10px}
+  #view-ai .pai-brand{flex:1 1 120px}
+  #view-ai .pai-brand>div{min-width:0}
+  #view-ai .pai-brand b{white-space:nowrap}
+  #view-ai .pai-top-r{flex:0 0 auto;min-width:0}
+  #view-ai #pai-status{flex:0 0 auto;min-width:0}
+  #view-ai .pai-pill{flex:none}
+  #view-ai .pai-ib{flex:none}
+  #view-ai .pai-banner{flex-wrap:wrap;align-items:flex-start}
+  #view-ai .pai-banner>svg{flex:0 0 auto}
+  #view-ai .pai-banner>div{flex:1 1 calc(100% - 40px);min-width:0}
+  #view-ai .pai-banner b,#view-ai .pai-banner p{overflow-wrap:anywhere}
+  #view-ai .pai-banner>button{flex:0 0 auto;margin-left:28px}
+  #view-ai .pai-hero{align-items:flex-start}
+  #view-ai .pai-hero-id{flex:1 1 100%}
+  #view-ai .pai-hero-r{width:100%;flex-wrap:wrap}
+  #view-ai .pai-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-ai .pai-stat{padding:12px 10px;gap:4px}
+  #view-ai .pai-stat-l{gap:4px;font-size:9px;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #view-ai .pai-stat-l .pai-i{width:12px;height:12px;flex:none}
+  #view-ai .pai-stat-v{font-size:14px;line-height:1.25;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:normal;word-break:normal}
+  #view-ai .pai-stat-s{font-size:11px}
+  #view-ai .pai-hero-id{align-items:flex-start}
+  #view-ai .pai-hero-id>div{min-width:0;text-align:left}
+  #view-ai .pai-hero h2,#view-ai .pai-hero p{text-align:left}
+}

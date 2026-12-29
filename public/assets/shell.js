@@ -74,7 +74,25 @@
     });
   }
 
-  function init() { renderCalendar(); initTheme(); initPanels(); initShortcuts(); }
+  function initMobileNav() {
+    const sidebar = $("sidebar");
+    if (!sidebar) return;
+    const reveal = () => {
+      if (innerWidth >= 768) return;
+      const active = sidebar.querySelector(".nav-btn.nav-active"), top = sidebar.querySelector(".sidebar-top");
+      if (!active || !top) return;
+      requestAnimationFrame(() => {
+        const a = active.getBoundingClientRect(), t = top.getBoundingClientRect();
+        if (a.top < t.top || a.bottom > t.bottom) top.scrollTop += a.top - t.top - 8;
+      });
+    };
+    new MutationObserver(reveal).observe(sidebar, { subtree: true, attributes: true, attributeFilter: ["class", "open"] });
+    addEventListener("hashchange", () => setTimeout(reveal, 0));
+    addEventListener("resize", reveal);
+    setTimeout(reveal, 0);
+  }
+
+  function init() { renderCalendar(); initTheme(); initPanels(); initShortcuts(); initMobileNav(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
   else init();
 })();

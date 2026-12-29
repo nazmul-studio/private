@@ -95,7 +95,7 @@ header.glass-card{border-radius:0!important;border-width:0 0 1px 0!important;hei
 #ringGradCyan stop{stop-color:#fff!important}
 circle[stroke="#0b132b"],circle[stroke="#0a1228"]{stroke:rgba(255,255,255,.12)!important}
 #storage-used-bar{background:#fff!important}
-#traffic-bars div{background:linear-gradient(to top,rgba(255,255,255,.3),#fff)!important}
+#traffic-bars div{background:linear-gradient(to top,rgba(255,255,255,.3),#fff)}
 
 /* gallery, files, selection bar, lightbox, modals (class names defined in style.css) */
 .vx-tile{border-radius:16px!important;border-color:var(--ln)!important}
