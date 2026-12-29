@@ -47,3 +47,10 @@ h1{text-align:center;font-size:27px;line-height:1.18;font-weight:700;letter-spac
 .chk input:checked{background:rgba(255,255,255,.85);border-color:#fff}
 .chk input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+/* Twilight palette */
+body{background:radial-gradient(120% 90% at 50% 0,#efe6ff 0,#d9cdf3 100%)}
+.screen{background:linear-gradient(180deg,#b79ad6 0,#7a5c9e 28%,#33255a 60%,#1a1433 84%,#141127 100%)}
+.btn{background:linear-gradient(135deg,#f4a6c0,#b8a4ff);border-color:transparent;color:#1d1535;font-weight:700}
+.fld:focus-within{border-color:#f4a6c0}
+.chk input:checked{background:#b8a4ff;border-color:#b8a4ff}
