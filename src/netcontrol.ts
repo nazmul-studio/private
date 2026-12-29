@@ -45,12 +45,12 @@ const SCHEMA = [
   "CREATE TRIGGER IF NOT EXISTS net_audit_no_delete BEFORE DELETE ON net_audit BEGIN SELECT RAISE(ABORT, 'net_audit is append-only'); END",
   "CREATE TABLE IF NOT EXISTS net_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS net_online (mac TEXT PRIMARY KEY, at INTEGER NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS net_usage (mac TEXT NOT NULL, month TEXT NOT NULL, down INTEGER NOT NULL, up INTEGER NOT NULL, PRIMARY KEY (mac, month))",
+  "CREATE TABLE IF NOT EXISTS net_usage_month (mac TEXT NOT NULL, month TEXT NOT NULL, down INTEGER NOT NULL, up INTEGER NOT NULL, PRIMARY KEY (mac, month))",
 ];
 let schemaOk = false;
 export async function ensureSchema(env: Env) {
   if (schemaOk) return;
-  try { await env.DB.prepare("SELECT 1 FROM net_usage LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
+  try { await env.DB.prepare("SELECT 1 FROM net_usage_month LIMIT 1").first(); schemaOk = true; return; } catch { /* tables missing */ }
   await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
   schemaOk = true;
 }
@@ -105,7 +105,7 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
     const s = await settings(env);
     const up = await env.DB.prepare("SELECT mac FROM net_online WHERE at>?").bind(now - 180e3).all();
     const online = new Set((up.results as { mac: string }[]).map((x) => x.mac));
-    const used = await env.DB.prepare("SELECT mac, down, up FROM net_usage WHERE month=?").bind(dhakaNow(now).ym).all();
+    const used = await env.DB.prepare("SELECT mac, down, up FROM net_usage_month WHERE month=?").bind(dhakaNow(now).ym).all();
     const use = new Map((used.results as { mac: string; down: number; up: number }[]).map((x) => [x.mac, x]));
     const sum = (macs: string[]) => macs.reduce((t, m) => ({ down: t.down + (use.get(m)?.down ?? 0), up: t.up + (use.get(m)?.up ?? 0) }), { down: 0, up: 0 });
     const [cs, ds, seen, router, pays] = await Promise.all([
@@ -238,10 +238,10 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
       const l = parseLeases(line)[0], f = line.trim().split(/\s+/); if (!l) return [];
       const down = Number(f[4]) || 0, up = Number(f[5]) || 0, out = [];
       if (f[0] !== "0") out.push(env.DB.prepare("INSERT INTO net_online(mac,at) VALUES(?,?) ON CONFLICT(mac) DO UPDATE SET at=excluded.at").bind(l.mac, now));
-      if (down >= 0 && up >= 0 && down + up > 0 && down + up < 1e12) out.push(env.DB.prepare("INSERT INTO net_usage(mac,month,down,up) VALUES(?,?,?,?) ON CONFLICT(mac,month) DO UPDATE SET down=down+excluded.down, up=up+excluded.up").bind(l.mac, month, down, up));
+      if (down >= 0 && up >= 0 && down + up > 0 && down + up < 1e12) out.push(env.DB.prepare("INSERT INTO net_usage_month(mac,month,down,up) VALUES(?,?,?,?) ON CONFLICT(mac,month) DO UPDATE SET down=down+excluded.down, up=up+excluded.up").bind(l.mac, month, down, up));
       return out;
     }).slice(0, 512);
-    await env.DB.batch([env.DB.prepare("DELETE FROM net_usage WHERE month<?").bind(month), ...q]);
+    await env.DB.batch([env.DB.prepare("DELETE FROM net_usage_month WHERE month<?").bind(month), ...q]);
     return text("OK\n");
   }
 
