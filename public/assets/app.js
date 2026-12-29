@@ -4,14 +4,14 @@ import { createGlobe } from "/assets/globe.js";
 import { initCardVault } from "/assets/cards/card-vault.js";
 import { initNetworkControl } from "/assets/net/network.js";
 import { initPrivateAI } from "/assets/ai/private-ai.js";
-// vault-extra.css and glass.css are linked by app.html so their cascade order stays deterministic.
+{ const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/assets/vault-extra.css"; document.head.appendChild(l); } // access-log and rename-field styles (same-origin, allowed by the CSP)
 const $ = (i) => document.getElementById(i);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const fmt = (b) => { if (!b) return "0 B"; const k = 1024, u = ["B", "KB", "MB", "GB", "TB"], i = Math.min(4, Math.floor(Math.log(b) / Math.log(k))); return (b / Math.pow(k, i)).toFixed(1) + " " + u[i]; };
 const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? "just now" : s < 3600 ? Math.floor(s / 60) + " min ago" : s < 86400 ? Math.floor(s / 3600) + " h ago" : Math.floor(s / 86400) + " d ago"; };
 const TITLES = { all: "ALL MEDIA ARCHIVE", photos: "PHOTOS ONLY", videos: "VIDEOS ONLY", favorites: "FAVORITES", trash: "TRASH" };
 const KIND = { files: "all", all: "all", photos: "image", videos: "video", favorites: "favorites", trash: "trash" };
-const ACTIVE = ["nav-active"];
+const ACTIVE = ["bg-blue-600/15", "text-cyan-300", "border", "border-cyan-500/30", "shadow-[0_0_15px_rgba(6,182,212,0.15)]"];
 const IC = (p, c = "w-4 h-4") => `<svg class="${c}" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${p}"/></svg>`;
 const P = { dl: "M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4", trash: "M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16", star: "M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z", add: "M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z", file: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z", restore: "M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15", minus: "M20 12H4", plus: "M12 4v16m8-8H4", check: "M5 13l4 4L19 7" };
 
@@ -203,9 +203,8 @@ async function render() {
   me = await (await fetch("/api/auth/me")).json().catch(() => null); if (!me || !me.csrf) { location.href = "/"; return; }
   if (me.held) { showMaint(me.holdUntil); return; }
   clearInterval(maintT); $("maint").classList.add("hidden");
-  document.querySelectorAll(".nav-btn").forEach((b) => { b.classList.remove(...ACTIVE, "text-slate-400"); b.classList.toggle("nav-active", b.id === "nav-" + tab); });
-  const ab = $("nav-" + tab);
-  if (ab) { ab.classList.add(...ACTIVE); const more = ab.closest("details"); if (more) more.open = true; }
+  document.querySelectorAll(".nav-btn").forEach((b) => { b.classList.remove(...ACTIVE); b.classList.add("text-slate-400"); });
+  const ab = $("nav-" + tab); ab.classList.add(...ACTIVE); ab.classList.remove("text-slate-400");
   document.title = (tab[0].toUpperCase() + tab.slice(1)) + " | private";
   for (const v of ["overview", "files", "media", "page", "cards", "net", "ai"]) $("view-" + v)?.classList.add("hidden");
   ctx = ""; $("media-back").classList.add("hidden"); $("trash-actions").classList.add("hidden");

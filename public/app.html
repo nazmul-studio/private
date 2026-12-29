@@ -2,17 +2,15 @@
 <html lang="en" class="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>My Vault | private</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Overview | private</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/assets/style.css">
   <link rel="stylesheet" href="/assets/extra.css">
   <link rel="stylesheet" href="/assets/theme.css">
   <link rel="stylesheet" href="/assets/net/net.css">
-  <link rel="stylesheet" href="/assets/vault-extra.css">
-  <link rel="stylesheet" href="/assets/glass.css">
 </head>
-<body class="vault-body min-h-screen flex flex-col antialiased">
+<body class="min-h-screen flex flex-col antialiased">
 
   <div class="ambient-glow"></div>
   <div class="ambient-glow-2"></div>
@@ -27,156 +25,92 @@
 
   <div id="drawer-backdrop" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-40 hidden md:hidden transition-opacity"></div>
 
-  <!-- Permanent vault sidebar. The first nine items follow the requested menu;
-       the remaining real vault features stay available under More vault tools. -->
-  <aside id="sidebar" class="vault-sidebar glass-card overflow-y-auto border-r flex flex-col justify-between shrink-0 fixed inset-y-0 left-0 z-50 transition-transform duration-300 md:translate-x-0 -translate-x-full">
-    <div class="sidebar-top">
-      <div class="vault-brand" title="My Vault — Personal Space">
-        <div class="vault-logo" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="10" width="18" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/><path d="M12 14v3"/></svg>
-        </div>
-        <div class="vault-brand-copy"><strong>My Vault</strong><span>Personal Space</span></div>
+  <!-- Sidebar: icon rail. Names show as tooltips; numbers are small badges. -->
+  <aside id="sidebar" class="w-56 glass-card overflow-y-auto border-r border-blue-950/70 flex flex-col justify-between shrink-0 fixed inset-y-0 left-0 z-50 transition-transform duration-300 md:translate-x-0 -translate-x-full">
+    <div>
+      <div class="pv-logo" title="private" aria-hidden="true">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
       </div>
-
-      <nav class="vault-nav" aria-label="Vault navigation">
-        <button data-tab="overview" id="nav-overview" title="Dashboard — Overview" aria-label="Dashboard" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M4 13h6V4H4v9zm0 7h6v-4H4v4zm10 0h6v-9h-6v9zm0-16v4h6V4h-6z"/></svg>
-          <span class="nav-label">Dashboard</span>
+      <nav class="p-2 space-y-1 text-xs">
+        <button data-tab="overview" id="nav-overview" title="Overview" aria-label="Overview" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
         </button>
-        <button data-tab="albums" id="nav-albums" title="Projects — Albums" aria-label="Projects" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
-          <span class="nav-label">Projects</span><span class="nav-sub">Albums</span>
+        <button data-tab="net" id="nav-net" title="Network control" aria-label="Network control" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.55a11 11 0 0114 0M8.5 16.05a6 6 0 017 0M2 8.82a15 15 0 0120 0M12 20h.01" /></svg>
+        </button>
+        <button data-tab="cards" id="nav-cards" title="Card vault" aria-label="Card vault" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+        </button>
+        <button data-tab="ai" id="nav-ai" title="Private AI" aria-label="Private AI" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3.5" y="3.5" width="11" height="11" rx="3"/><rect x="9.5" y="9.5" width="11" height="11" rx="3"/></svg>
         </button>
         <button data-tab="files" id="nav-files" title="Files" aria-label="Files" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg>
-          <span class="nav-label">Files</span><i class="nb" id="badge-files" hidden></i>
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
+          <i class="nb" id="badge-files" hidden></i>
         </button>
-        <button data-tab="history" id="nav-history" title="Notes — Access log and security activity" aria-label="Notes" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 2M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9z"/></svg>
-          <span class="nav-label">Notes</span><span class="nav-sub">Access log</span>
+        <button data-tab="all" id="nav-all" title="Media" aria-label="Media" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+          <i class="nb" id="badge-all" hidden></i>
         </button>
-        <button data-tab="cards" id="nav-cards" title="Secrets — Card Vault" aria-label="Secrets" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg>
-          <span class="nav-label">Secrets</span><span class="nav-sub">Card vault</span>
+        <button data-tab="photos" id="nav-photos" title="Photos" aria-label="Photos" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+          <i class="nb" id="badge-photos" hidden></i>
         </button>
-        <button data-tab="all" id="nav-all" title="Gallery — All media" aria-label="Gallery" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path stroke-linecap="round" stroke-linejoin="round" d="m21 15-5-5L5 21"/></svg>
-          <span class="nav-label">Gallery</span><i class="nb" id="badge-all" hidden></i>
+        <button data-tab="videos" id="nav-videos" title="Videos" aria-label="Videos" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+          <i class="nb" id="badge-videos" hidden></i>
+        </button>
+        <button data-tab="favorites" id="nav-favorites" title="Favorites" aria-label="Favorites" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+          <i class="nb" id="badge-favs" hidden></i>
+        </button>
+        <button data-tab="albums" id="nav-albums" title="Albums" aria-label="Albums" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="12" r="3.5"/></svg>
+        </button>
+        <button data-tab="folders" id="nav-folders" title="Folders" aria-label="Folders" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" /></svg>
         </button>
         <button data-tab="trash" id="nav-trash" title="Trash" aria-label="Trash" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.9 12a2 2 0 0 1-2 1.9H7.9a2 2 0 0 1-2-1.9L5 7m5 4v6m4-6v6m1-10V4a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v3M4 7h16"/></svg>
-          <span class="nav-label">Trash</span><i class="nb" id="badge-trash" hidden></i>
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+          <i class="nb" id="badge-trash" hidden></i>
+        </button>
+        <button data-tab="sessions" id="nav-sessions" title="Sessions" aria-label="Sessions" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path stroke-linecap="round" d="M8 20h8M12 16v4"/></svg>
+        </button>
+        <button data-tab="history" id="nav-history" title="Access log" aria-label="Access log" class="nav-btn">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"/></svg>
         </button>
         <button data-tab="settings" id="nav-settings" title="Settings" aria-label="Settings" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg>
-          <span class="nav-label">Settings</span>
-        </button>
-        <button data-tab="net" id="nav-net" title="Tools — Network Control" aria-label="Tools" class="nav-btn">
-          <svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12.6a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M2 8.8a15 15 0 0 1 20 0M12 20h.01"/></svg>
-          <span class="nav-label">Tools</span><span class="nav-sub">Network</span>
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
         </button>
       </nav>
-
-      <details class="vault-more">
-        <summary><span class="more-icon">＋</span><span>More vault tools</span></summary>
-        <div class="vault-more-list">
-          <button data-tab="photos" id="nav-photos" title="Photos" aria-label="Photos" class="nav-btn"><svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span class="nav-label">Photos</span><i class="nb" id="badge-photos" hidden></i></button>
-          <button data-tab="videos" id="nav-videos" title="Videos" aria-label="Videos" class="nav-btn"><svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="14" height="14" rx="3"/><path d="m17 10 4-2v8l-4-2"/></svg><span class="nav-label">Videos</span><i class="nb" id="badge-videos" hidden></i></button>
-          <button data-tab="favorites" id="nav-favorites" title="Favorites" aria-label="Favorites" class="nav-btn"><svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3z"/></svg><span class="nav-label">Favorites</span><i class="nb" id="badge-favs" hidden></i></button>
-          <button data-tab="folders" id="nav-folders" title="Folders" aria-label="Folders" class="nav-btn"><svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg><span class="nav-label">Folders</span></button>
-          <button data-tab="ai" id="nav-ai" title="Private AI" aria-label="Private AI" class="nav-btn"><svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg><span class="nav-label">Private AI</span></button>
-          <button data-tab="sessions" id="nav-sessions" title="Sessions" aria-label="Sessions" class="nav-btn"><svg class="nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/></svg><span class="nav-label">Sessions</span></button>
-        </div>
-      </details>
     </div>
-
-    <div class="sidebar-bottom">
-      <div class="security-card">
-        <div class="security-shield" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 4 6v5c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-3z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg></div>
-        <div><strong>100% Secure</strong><span>Your data is encrypted and private.</span></div>
-      </div>
-      <div class="profile-wrap">
-        <button id="profile-trigger" class="profile-trigger" type="button" aria-expanded="false" aria-controls="profile-menu">
-          <span class="profile-avatar" aria-hidden="true">NH</span>
-          <span class="profile-copy"><strong>Nazmul Hasan</strong><span>Pro Member</span></span>
-          <span class="profile-caret" aria-hidden="true">⌄</span>
-        </button>
-        <div id="profile-menu" class="profile-menu hidden">
-          <div class="profile-menu-head"><strong>Nazmul Hasan</strong><span>Personal Space</span></div>
-          <button data-tab="settings" type="button">Settings</button>
-          <button id="btn-signout" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</button>
-        </div>
-      </div>
-    </div>
+    <button id="btn-signout" title="Sign out" aria-label="Sign out" class="pv-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+    </button>
   </aside>
 
-  <div id="vault-main" class="vault-main flex-1 flex flex-col min-w-0">
+  <div class="flex-1 md:pl-56 flex flex-col min-w-0">
 
-    <header class="vault-topbar">
-      <div class="vault-topbar-left">
-        <button id="menu-btn" title="Menu" aria-label="Menu" class="vault-icon-button mobile-menu-button">
+    <header class="h-16 sticky top-0 z-30 glass-card border-b border-blue-950/70 px-4 md:px-6 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 flex-1 min-w-0">
+        <button id="menu-btn" title="Menu" aria-label="Menu" class="md:hidden pv-icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
         </button>
-        <div class="vault-search">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-          <input type="text" id="searchInput" placeholder="Search your vault…" autocomplete="off" aria-label="Search your vault">
-          <kbd>⌘ K</kbd>
+        <div class="relative w-44 sm:w-64 flex-1" style="">
+          <svg class="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+          <input type="text" id="searchInput" placeholder="Search" class="w-full text-xs placeholder-slate-600 pl-8 pr-3 py-1.5 rounded-lg border focus:outline-none">
         </div>
       </div>
-      <div class="vault-topbar-actions">
-        <button id="btn-upload" title="Upload" aria-label="Upload" class="vault-upload-button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Upload</span>
-        </button>
-        <button id="btn-theme" title="Toggle theme" aria-label="Toggle theme" aria-pressed="false" class="vault-icon-button theme-button">
-          <svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z"/></svg>
-          <svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-        </button>
-        <div class="notification-wrap">
-          <button id="btn-notifications" title="Notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notification-panel" class="vault-icon-button notification-button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span class="notification-dot"></span>
-          </button>
-          <div id="notification-panel" class="notification-panel hidden">
-            <div class="notification-head"><strong>Vault notifications</strong><span>Just now</span></div>
-            <div class="notification-item"><span class="notification-item-icon">✓</span><div><strong>Your vault is protected</strong><p>Encryption and security status are active.</p></div></div>
-            <button data-tab="history" type="button">View security activity</button>
-          </div>
-        </div>
-      </div>
+      <button id="btn-upload" title="Upload" aria-label="Upload" class="pv-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
     </header>
 
-    <main class="vault-content flex-1 w-full mx-auto">
+    <main class="flex-1 p-3 md:p-6 max-w-7xl w-full mx-auto space-y-6">
 
       <!-- OVERVIEW -->
       <div id="view-overview" class="space-y-6 view-active-animate">
-      <section class="vault-hero" aria-label="Welcome to your vault">
-        <div class="vault-hero-copy">
-          <p class="vault-hero-kicker">Welcome back,</p>
-          <h1 class="vault-hero-title">Nazmul Hasan <span class="verified-badge" title="Verified vault owner" aria-label="Verified"><svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 2.2 2.1 3-.3.9 2.9 2.6 1.5-1.2 2.8 1.2 2.8-2.6 1.5-.9 2.9-3-.3L12 22l-2.2-2.1-3 .3-.9-2.9-2.6-1.5L4.5 13 3.3 10.2l2.6-1.5.9-2.9 3 .3L12 2z"/><path d="m8.5 12 2.2 2.2 4.8-5" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></h1>
-          <p class="vault-hero-subtitle">Your personal vault, always with you.</p>
-          <p class="vault-hero-tagline">Organize <span>•</span> Secure <span>•</span> Access Anywhere</p>
-          <button id="explore-vault" class="vault-primary-button" type="button">Explore Your Vault <span aria-hidden="true">→</span></button>
-        </div>
-        <aside class="vault-calendar" aria-label="Calendar">
-          <div class="calendar-head"><div><span>Today</span><time id="calendar-today"></time></div><span class="calendar-spark">✦</span></div>
-          <div class="calendar-weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
-          <div id="calendar-grid" class="calendar-grid"></div>
-        </aside>
-      </section>
-
-      <section class="vault-shortcuts" aria-label="Your vault features">
-        <div class="vault-section-heading"><div><span class="section-eyebrow">YOUR VAULT</span><h2>Everything in one place</h2></div><span class="section-note">Files, media, secrets & tools</span></div>
-        <div class="vault-shortcut-grid">
-          <button data-tab="files" class="vault-shortcut" type="button"><span class="shortcut-icon purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg></span><span><strong>Files</strong><small>Documents & archives</small></span><span class="shortcut-arrow">↗</span></button>
-          <button data-tab="all" class="vault-shortcut" type="button"><span class="shortcut-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span><span><strong>Gallery</strong><small>Photos & videos</small></span><span class="shortcut-arrow">↗</span></button>
-          <button data-tab="cards" class="vault-shortcut" type="button"><span class="shortcut-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/></svg></span><span><strong>Card Vault</strong><small>Encrypted secrets</small></span><span class="shortcut-arrow">↗</span></button>
-          <button data-tab="ai" class="vault-shortcut" type="button"><span class="shortcut-icon cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg></span><span><strong>Private AI</strong><small>Your private assistant</small></span><span class="shortcut-arrow">↗</span></button>
-          <button data-tab="albums" class="vault-shortcut" type="button"><span class="shortcut-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg></span><span><strong>Albums</strong><small>Organize collections</small></span><span class="shortcut-arrow">↗</span></button>
-          <button data-tab="net" class="vault-shortcut" type="button"><span class="shortcut-icon violet"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12.6a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M2 8.8a15 15 0 0 1 20 0M12 20h.01"/></svg></span><span><strong>Network</strong><small>Control & monitoring</small></span><span class="shortcut-arrow">↗</span></button>
-          <button data-tab="trash" class="vault-shortcut" type="button"><span class="shortcut-icon rose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 7l-.9 12a2 2 0 0 1-2 1.9H7.9a2 2 0 0 1-2-1.9L5 7m5 4v6m4-6v6m1-10V4a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v3M4 7h16"/></svg></span><span><strong>Trash</strong><small>Restore or delete</small></span><span class="shortcut-arrow">↗</span></button>
-          <button data-tab="settings" class="vault-shortcut" type="button"><span class="shortcut-icon cyan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1z"/></svg></span><span><strong>Settings</strong><small>Security & preferences</small></span><span class="shortcut-arrow">↗</span></button>
-        </div>
-      </section>
-
       <div id="resume-slot" class="space-y-3"></div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -531,7 +465,6 @@
     </div>
   </div>
   <script type="module" src="/assets/app.js"></script>
-  <script src="/assets/shell.js" defer></script>
   <script src="/assets/theme.js" defer></script>
 </body>
 </html>
