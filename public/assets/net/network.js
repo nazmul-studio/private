@@ -24,8 +24,8 @@ const toLocal = (ms) => new Date(ms + 6 * 3600e3).toISOString().slice(0, 16);
 const fromLocal = (v) => Date.parse(v + ':00+06:00');
 const size = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`;
 const ST = { active: 'Active', expired: 'Expired', blocked: 'Blocked', disabled: 'Disabled' };
-const ERR = { mac_taken: 'This MAC already belongs to another customer', invalid: 'Invalid data', rate_limited: 'Too many requests, try again shortly', limit: 'Maximum 500 customers', not_found: 'Not found' };
-const FIELD = { until: 'Date and time', at: 'Date and time', add: 'Time change', speed: 'Speed (0 to 1000 Mbps)', expire_at: 'Net on until', days: 'Days', name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info', new_title: 'New-user page title', new_message: 'New-user page message', contact: 'Contact number' };
+const ERR = { already_paid: 'This month is already marked paid', mac_taken: 'This MAC already belongs to another customer', invalid: 'Invalid data', rate_limited: 'Too many requests, try again shortly', limit: 'Limit reached', not_found: 'Not found' };
+const FIELD = { until: 'Date and time', at: 'Date and time', add: 'Time change', speed: 'Speed (0 to 1000 Mbps)', expire_at: 'Net on until', days: 'Days', name: 'Name', phone: 'Phone', fee: 'Monthly fee', paid_through: 'Paid through', mac: 'MAC address', devices: 'Devices (max 8)', month: 'Month', months: 'Months', amount: 'Amount', due_day: 'Due day (1-28)', title: 'Title', message: 'Message', pay_info: 'Payment info', new_title: 'New-user page title', new_message: 'New-user page message', contact: 'Contact number' };
 const mbps = (n) => (Number(n) > 0 ? `${Number(n)} Mbps` : 'no limit');
 
 class NetworkControl {
@@ -82,9 +82,10 @@ class NetworkControl {
     return `<div class="nc-card nc-item"><div class="nc-row"><span class="nc-name nc-grow">${x.online ? '🟢' : '⚪'} ${esc(x.name)}</span><span class="nc-pill ${esc(x.status)}">${ST[x.status]}</span></div>
       <div class="nc-sub">${x.phone ? esc(x.phone) + ' · ' : ''}${x.package ? esc(x.package) + ' · ' : ''}${x.fee ? `৳${esc(x.fee)}/month` : 'Free (fee 0)'}</div>
       ${x.fee && !fixed(x) ? `<div class="nc-sub">Paid through ${esc(ym(x.paid_through))}${esc(due)}</div>` : ''}
+      ${x.bill_count ? `<div class="nc-sub">🧾 Bill due <b>৳${esc(x.bill_total)}</b> · ${esc(x.bill_count)} month(s) unpaid</div>` : ''}
       ${this.speedLine(x)}${this.offLine(x)}
       <div>${x.devices.length ? x.devices.map((v) => `<div class="nc-mac">${esc(v.mac)}${v.label ? ' · ' + esc(v.label) : ''}</div>`).join('') : '<div class="nc-sub">⚠️ No devices, so blocking and speed limits will not work</div>'}</div>
-      <div class="nc-row">${x.fee > 0 ? `<button class="nc-btn ok" data-act="pay" data-id="${x.id}">Mark paid</button>` : ''}<button class="nc-btn" data-act="expiry" data-id="${x.id}">Set time</button>${x.fee > 0 && !fixed(x) ? `<button class="nc-btn" data-act="extend" data-id="${x.id}">Extend time</button>` : ''}<button class="nc-btn" data-act="edit" data-id="${x.id}">Edit</button>
+      <div class="nc-row">${x.fee > 0 ? `<button class="nc-btn ok" data-act="pay" data-id="${x.id}">Mark paid</button>` : ''}<button class="nc-btn" data-act="bills" data-id="${x.id}">Bills</button><button class="nc-btn" data-act="expiry" data-id="${x.id}">Set time</button>${x.fee > 0 && !fixed(x) ? `<button class="nc-btn" data-act="extend" data-id="${x.id}">Extend time</button>` : ''}<button class="nc-btn" data-act="edit" data-id="${x.id}">Edit</button>
       <button class="nc-btn ${x.manual_block ? '' : 'bad'}" data-act="block" data-id="${x.id}">${x.manual_block ? 'Unblock' : 'Block'}</button></div></div>`;
   }
   // When the internet stops (or stopped) for this customer.
@@ -110,6 +111,26 @@ class NetworkControl {
       <label class="nc-lbl">Or set the exact moment the net turns off (Bangladesh time)<input class="nc-in" type="datetime-local" name="at" value="${esc(toLocal(base))}"></label>
       <div class="nc-row"><button class="nc-btn pri nc-grow" data-act="exp-at" data-id="${x.id}">Save time</button><button class="nc-btn" data-act="close">Cancel</button></div>
       ${fixed(x) ? `<div class="nc-row"><button class="nc-btn" data-act="exp-clear" data-id="${x.id}">Back to monthly billing</button></div>` : ''}`);
+  }
+  // Bill months of one customer: add a month with its amount, mark paid / unpaid, change the amount, remove.
+  async openBills(x) {
+    const j = await this.api(`/api/net/customers/${x.id}/dues`), dues = j.dues || [];
+    const unpaid = dues.filter((d) => !d.paid), total = unpaid.reduce((t, d) => t + d.amount, 0);
+    const now = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 7);
+    const row = (d) => `<div class="nc-row" data-due="${d.id}"><span class="nc-grow nc-name">${esc(ym(d.month))}${d.note ? ` <span class="nc-sub">${esc(d.note)}</span>` : ''}</span>
+      ${d.paid ? `<span class="nc-sub">৳${esc(d.amount)}</span>` : `<input class="nc-in" type="number" min="1" data-due-amt="${d.id}" value="${esc(d.amount)}" aria-label="Amount">`}
+      <button class="nc-btn ${d.paid ? 'ok' : 'bad'}" data-act="due-paid" data-id="${d.id}" data-paid="${d.paid ? 0 : 1}">${d.paid ? '✓ Paid' : 'Unpaid'}</button>
+      <button class="nc-btn bad" data-act="due-rm" data-id="${d.id}" aria-label="Remove">✕</button></div>`;
+    this.showModal(`<div class="nc-name">Bills: ${esc(x.name)}</div>
+      <div class="nc-sub">${unpaid.length ? `Unpaid: <b>৳${esc(total)}</b> · ${unpaid.length} month(s)` : 'No unpaid bill.'} The customer sees the unpaid months on the router page when the net is off. Tap Unpaid / Paid to switch. Paying here does not change the net time.</div>
+      <div class="nc-lbl">Add a due month</div>
+      <div class="nc-grid2"><label class="nc-lbl">Month<input class="nc-in" type="month" name="due_month" value="${esc(now)}"></label>
+      <label class="nc-lbl">Amount (৳)<input class="nc-in" type="number" min="1" name="due_amount" value="${esc(x.fee || '')}"></label></div>
+      <label class="nc-lbl">Note (optional)<input class="nc-in" name="due_note" maxlength="60"></label>
+      <div class="nc-row"><button class="nc-btn pri nc-grow" data-act="due-add" data-id="${x.id}">Add month</button><button class="nc-btn" data-act="close">Close</button></div>
+      <div class="nc-lbl">Months</div>
+      ${dues.length ? dues.map(row).join('') : '<div class="nc-sub">No months added yet.</div>'}`);
+    this.billsFor = x.id;
   }
   openExtend(x) {
     const base = Math.max(x.off_at || Date.now(), Date.now());
@@ -230,9 +251,17 @@ class NetworkControl {
     m.addEventListener('change', (e) => this.onChange(e)); m.addEventListener('input', (e) => this.onChange(e));
     document.body.appendChild(m); this.modal = m;
   }
+  // Reload the data, then reopen the Bills sheet of the same customer.
+  async reBills() { const cid = this.billsFor; await this.load(); const x = this.d?.customers.find((c) => String(c.id) === String(cid)); if (x) await this.openBills(x); }
   closeModal() { this.modal?.remove(); this.modal = null; this.paying = null; }
   val(n) { const el = this.modal.querySelector(`[name=${n}]`); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; }
   onChange(e) {
+    if (e.type === 'change' && e.target.matches('[data-due-amt]')) {
+      const v = Number(e.target.value), id = e.target.dataset.dueAmt;
+      if (!Number.isInteger(v) || v < 1) { this.toast('Amount is invalid', true); return; }
+      this.api(`/api/net/dues/${id}`, 'PUT', { amount: v }).then(() => { this.toast('Amount saved'); this.reBills(); }).catch((err) => { if (err.message !== 'auth') this.fail(err); });
+      return;
+    }
     if (e.target.matches('[name=months]')) { const x = this.paying; if (x) this.modal.querySelector('[name=amount]').value = x.fee * Number(e.target.value); this.payPreview(); }
     if (e.target.matches('[data-pick-exp]') && e.target.value) { // quick end time counted from now
       const v = e.target.value, at = v === 'm1' ? addMs(Date.now(), 1) : Date.now() + Number(v) * 60e3;
@@ -258,6 +287,21 @@ class NetworkControl {
       else if (a === 'pay') this.openPay(this.cust(id));
       else if (a === 'extend') this.openExtend(this.cust(id));
       else if (a === 'expiry') this.openExpiry(this.cust(id));
+      else if (a === 'bills') await this.openBills(this.cust(id));
+      else if (a === 'due-add') {
+        const month = this.val('due_month'), amount = Number(this.val('due_amount'));
+        if (!month) { this.toast('Pick a month', true); return; }
+        t.disabled = true; try { await this.api(`/api/net/customers/${id}/dues`, 'POST', { month, amount, note: this.val('due_note') }); } finally { t.disabled = false; }
+        this.toast(`${ym(month)} added`); await this.reBills();
+      } else if (a === 'due-paid') {
+        const paid = t.dataset.paid === '1';
+        if (!paid && !confirm('Mark this month unpaid again?')) return;
+        t.disabled = true; try { await this.api(`/api/net/dues/${id}`, 'PUT', { paid }); } finally { t.disabled = false; }
+        this.toast(paid ? 'Marked paid' : 'Marked unpaid'); await this.reBills();
+      } else if (a === 'due-rm') {
+        if (!confirm('Remove this month from the bill?')) return;
+        await this.api(`/api/net/dues/${id}`, 'DELETE'); this.toast('Removed'); await this.reBills();
+      }
       else if (a === 'exp-add' || a === 'exp-at' || a === 'exp-clear') {
         const x = this.cust(id), now = Date.now(); let b, at;
         if (a === 'exp-add') { const mins = Number(t.dataset.min), cur = x.off_at ?? now; b = { add: mins }; at = (mins > 0 ? Math.max(cur, now) : cur) + mins * 60e3; }

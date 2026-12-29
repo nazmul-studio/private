@@ -3,7 +3,7 @@
 // handleNetRouter() /api/net/router/*   called by the OpenWrt router itself with its router key (no browser session).
 // The router sits behind CGNAT, so the Worker never connects to it: the router pulls the list three times a minute (one full sync + two quick polls) and pushes its DHCP leases on the full sync.
 import { hmacHex, rand, sha256, same } from "./crypto";
-import { customerStatus, requiredMonth, dhakaNow, addMonths, monthDiff, validCustomer, parseLeases, cleanText, escHtml, normMac, extendBy, bnDateTime } from "./netpolicy.js";
+import { validYm, customerStatus, requiredMonth, dhakaNow, addMonths, monthDiff, validCustomer, parseLeases, cleanText, escHtml, normMac, extendBy, bnDateTime } from "./netpolicy.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Env = any;
@@ -63,14 +63,33 @@ export async function ensureExtend(env: Env) {
   extOk = true;
 }
 
-type DevRow = { mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number; extend_until: number | null };
-export const devRows = async (env: Env): Promise<DevRow[]> => (await env.DB.prepare("SELECT d.mac, c.name, c.fee, c.paid_through, c.enabled, c.manual_block, c.extend_until FROM net_devices d JOIN net_customers c ON c.id=d.customer_id ORDER BY d.mac").all()).results as DevRow[];
+// Per-customer bill months added by hand in the panel (month, amount, paid / unpaid). They do not change when the net turns off;
+// they are the bill the customer sees on the router page. Marking one paid records a payment; marking it unpaid again records the reverse.
+let duesOk = false;
+export async function ensureDues(env: Env) {
+  if (duesOk) return;
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS net_dues (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, month TEXT NOT NULL, amount INTEGER NOT NULL, paid INTEGER NOT NULL DEFAULT 0, paid_at INTEGER, note TEXT, created_at INTEGER NOT NULL, UNIQUE(customer_id, month))"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_net_dues_customer ON net_dues(customer_id, paid)"),
+  ]);
+  duesOk = true;
+}
+type Due = { id: number; customer_id: number; month: string; amount: number; paid: number; paid_at: number | null; note: string | null };
+const unpaidDues = async (env: Env): Promise<Map<number, Due[]>> => {
+  const { results } = await env.DB.prepare("SELECT * FROM net_dues WHERE paid=0 ORDER BY month").all();
+  const m = new Map<number, Due[]>(); for (const d of results as Due[]) { const l = m.get(d.customer_id) ?? []; l.push(d); m.set(d.customer_id, l); }
+  return m;
+};
+
+type DevRow = { cid: number; mac: string; name: string; fee: number; paid_through: string; enabled: number; manual_block: number; extend_until: number | null };
+export const devRows = async (env: Env): Promise<DevRow[]> => (await env.DB.prepare("SELECT d.mac, c.id AS cid, c.name, c.fee, c.paid_through, c.enabled, c.manual_block, c.extend_until FROM net_devices d JOIN net_customers c ON c.id=d.customer_id ORDER BY d.mac").all()).results as DevRow[];
 
 // Every MAC that must not get internet right now (same rule as customerStatus, including extra time).
 export const blockedMacs = (rows: DevRow[], now: number, dueDay: number): string[] => rows.filter((r) => customerStatus(r, now, dueDay).blocked).map((r) => r.mac);
 
 // Lines for the router's Bangla pages. All text is HTML-escaped and free of "|", ";" and newlines.
-// "D mac|name|total|behind|fee|month list|status|off text" per blocked device (bill page),
+// "D mac|name|total|behind|fee|month list|status|off text|bill list|bill total|bill count" per blocked device (bill page).
+// total = unpaid monthly fees + bill months added by hand; "bill ..." = only the months added by hand in the panel.
 // "A mac|name|on-until text|extended 0/1" per device with internet now (status page; on-until text empty = free, never stops).
 const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
 const bn = (n: number | string) => String(n).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
@@ -78,7 +97,7 @@ const BN_MONTHS = ["জানুয়ারি", "ফেব্রুয়া�
 const bnYm = (ym: string) => { const [y, m] = ym.split("-").map(Number); return `${BN_MONTHS[m - 1]} ${bn(y)}`; };
 const field = (v: string) => escHtml(v).replace(/[|\r\n;]/g, " ");
 const untilText = (off: number | null) => (off == null ? "" : bnDateTime(off - 60e3));
-function billLines(rows: DevRow[], now: number, dueDay: number): string[] {
+function billLines(rows: DevRow[], now: number, dueDay: number, dues: Map<number, Due[]> = new Map()): string[] {
   const out: string[] = [];
   for (const r of rows) {
     const st = customerStatus(r, now, dueDay);
@@ -87,14 +106,16 @@ function billLines(rows: DevRow[], now: number, dueDay: number): string[] {
     for (let i = 1; i <= Math.min(st.behind, 12); i++) months.push(`${bnYm(addMonths(r.paid_through, i))} – ৳${bn(r.fee)}`);
     if (st.behind > 12) months.push(`আরও ${bn(st.behind - 12)} মাস`);
     const off = st.status === "expired" && st.off_at ? field(untilText(st.off_at)) : "";
-    out.push(`D ${r.mac}|${field(r.name)}|${bn(st.behind * r.fee)}|${bn(st.behind)}|${bn(r.fee)}|${months.map(field).join(";")}|${st.status}|${off}`);
+    const own = (dues.get(r.cid) ?? []).slice(0, 24), ownSum = own.reduce((t, d) => t + d.amount, 0);
+    const ownList = own.map((d) => field(`${bnYm(d.month)} – ৳${bn(d.amount)}${d.note ? ` (${d.note})` : ""}`)).join(";");
+    out.push(`D ${r.mac}|${field(r.name)}|${bn(st.behind * r.fee + ownSum)}|${bn(st.behind)}|${bn(r.fee)}|${months.map(field).join(";")}|${st.status}|${off}|${ownList}|${bn(ownSum)}|${bn(own.length)}`);
   }
   return out;
 }
 
 export async function handleNet(req: Request, env: Env, a: { sh: string }): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, m = req.method, now = Date.now(), ipH = await ipHash(env, req);
-  await ensureSchema(env); await ensureExtend(env);
+  await ensureSchema(env); await ensureExtend(env); await ensureDues(env);
   if (Number(req.headers.get("content-length") ?? 0) > 16384) return json({ error: "too_large" }, 413);
   if (!(await hit(env, `rl:net:${ipH}`, 300, 600e3))) return json({ error: "rate_limited" }, 429);
   const body = async () => ((await req.json().catch(() => ({}))) ?? {}) as Record<string, any>;
@@ -108,16 +129,18 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
     const used = await env.DB.prepare("SELECT mac, down, up FROM net_usage_month WHERE month=?").bind(dhakaNow(now).ym).all();
     const use = new Map((used.results as { mac: string; down: number; up: number }[]).map((x) => [x.mac, x]));
     const sum = (macs: string[]) => macs.reduce((t, m) => ({ down: t.down + (use.get(m)?.down ?? 0), up: t.up + (use.get(m)?.up ?? 0) }), { down: 0, up: 0 });
-    const [cs, ds, seen, router, pays] = await Promise.all([
+    const [cs, ds, seen, router, pays, dsum] = await Promise.all([
       env.DB.prepare("SELECT * FROM net_customers ORDER BY name COLLATE NOCASE").all(),
       env.DB.prepare("SELECT mac, customer_id, label FROM net_devices").all(),
       env.DB.prepare("SELECT mac, ip, host, last_seen FROM net_seen WHERE last_seen>? ORDER BY last_seen DESC LIMIT 200").bind(now - 30 * 86400e3).all(),
       env.DB.prepare("SELECT token_hint, created_at, last_sync, last_count FROM net_router WHERE id=1").first(),
       env.DB.prepare("SELECT COALESCE(SUM(amount),0) total, COUNT(*) n FROM net_payments WHERE at>=?").bind(Date.parse(dhakaNow(now).ym + "-01T00:00:00+06:00")).first(),
+      env.DB.prepare("SELECT customer_id, COUNT(*) n, SUM(amount) t FROM net_dues WHERE paid=0 GROUP BY customer_id").all(),
     ]);
+    const bill = new Map((dsum.results as { customer_id: number; n: number; t: number }[]).map((x) => [x.customer_id, x]));
     const devs = new Map<number, { mac: string; label: string | null }[]>();
     for (const d of ds.results as { mac: string; customer_id: number; label: string | null }[]) { const l = devs.get(d.customer_id) ?? []; l.push({ mac: d.mac, label: d.label }); devs.set(d.customer_id, l); }
-    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], online: (devs.get(c.id) ?? []).some((d) => online.has(d.mac)), ...sum((devs.get(c.id) ?? []).map((d) => d.mac)), ...customerStatus(c, now, s.due_day) }));
+    const customers = (cs.results as Cust[]).map((c) => ({ ...c, devices: devs.get(c.id) ?? [], online: (devs.get(c.id) ?? []).some((d) => online.has(d.mac)), ...sum((devs.get(c.id) ?? []).map((d) => d.mac)), ...customerStatus(c, now, s.due_day), bill_count: bill.get(c.id)?.n ?? 0, bill_total: bill.get(c.id)?.t ?? 0 }));
     const owner = new Map<string, string>(); for (const c of customers) for (const d of c.devices) owner.set(d.mac, c.name);
     return json({ ok: true, now: { ...dhakaNow(now), required: requiredMonth(now, s.due_day) }, settings: s, router: router ?? null, month: pays, customers, seen: (seen.results as { mac: string }[]).map((x) => ({ ...x, owner: owner.get(x.mac) ?? null, online: online.has(x.mac), ...sum([x.mac]) })), total: sum([...use.keys()]) });
   }
@@ -130,6 +153,55 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
     const id = Number(ins.meta.last_row_id);
     await env.DB.batch([...v.devices.map((d: { mac: string; label: string }) => env.DB.prepare("INSERT INTO net_devices(mac,customer_id,label,created_at) VALUES(?,?,?,?)").bind(d.mac, id, d.label || null, now)), audit("customer_add", String(id))]);
     return json({ ok: true, id });
+  }
+
+  // Bill months of one customer: GET list, POST { month, amount, note } adds (or changes the amount of) a month.
+  const dm = /^\/api\/net\/customers\/(\d{1,9})\/dues$/.exec(p);
+  if (dm) {
+    const id = Number(dm[1]), c = (await env.DB.prepare("SELECT id, name, fee FROM net_customers WHERE id=?").bind(id).first()) as { id: number; name: string; fee: number } | null;
+    if (!c) return json({ error: "not_found" }, 404);
+    if (m === "GET") return json({ ok: true, dues: (await env.DB.prepare("SELECT id, month, amount, paid, paid_at, note FROM net_dues WHERE customer_id=? ORDER BY month DESC").bind(id).all()).results });
+    if (m === "POST") {
+      const b = await body(), amount = Number(b.amount), note = cleanText(b.note, 60) || null;
+      if (!validYm(b.month)) return bad("month");
+      if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) return bad("amount");
+      if ((((await env.DB.prepare("SELECT COUNT(*) n FROM net_dues WHERE customer_id=?").bind(id).first()) as { n: number }).n) >= 120) return json({ error: "limit" }, 409);
+      const old = (await env.DB.prepare("SELECT paid FROM net_dues WHERE customer_id=? AND month=?").bind(id, b.month).first()) as { paid: number } | null;
+      if (old?.paid) return json({ error: "already_paid" }, 409);
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO net_dues(customer_id,month,amount,paid,note,created_at) VALUES(?,?,?,0,?,?) ON CONFLICT(customer_id,month) DO UPDATE SET amount=excluded.amount, note=excluded.note").bind(id, b.month, amount, note, now),
+        audit("due_add", String(id)),
+      ]);
+      return json({ ok: true });
+    }
+    return json({ error: "method_not_allowed" }, 405);
+  }
+  // One bill month: PUT { paid } marks it paid / unpaid, PUT { amount } changes the amount of an unpaid month, DELETE removes it.
+  const du = /^\/api\/net\/dues\/(\d{1,9})$/.exec(p);
+  if (du) {
+    const d = (await env.DB.prepare("SELECT d.*, c.name FROM net_dues d JOIN net_customers c ON c.id=d.customer_id WHERE d.id=?").bind(Number(du[1])).first()) as (Due & { name: string }) | null;
+    if (!d) return json({ error: "not_found" }, 404);
+    if (m === "DELETE") { await env.DB.batch([env.DB.prepare("DELETE FROM net_dues WHERE id=?").bind(d.id), audit("due_delete", String(d.customer_id))]); return json({ ok: true }); }
+    if (m === "PUT") {
+      const b = await body();
+      if (b.amount !== undefined) {
+        const amount = Number(b.amount);
+        if (!Number.isInteger(amount) || amount < 1 || amount > 10000000) return bad("amount");
+        if (d.paid) return json({ error: "already_paid" }, 409);
+        await env.DB.batch([env.DB.prepare("UPDATE net_dues SET amount=? WHERE id=?").bind(amount, d.id), audit("due_amount", String(d.customer_id))]);
+        return json({ ok: true });
+      }
+      const paid = b.paid === true;
+      if (!!d.paid === paid) return json({ ok: true });
+      // net_payments is append-only: paying adds the amount, marking unpaid again adds the same amount as minus (so "Collected this month" stays right).
+      await env.DB.batch([
+        env.DB.prepare("UPDATE net_dues SET paid=?, paid_at=? WHERE id=?").bind(paid ? 1 : 0, paid ? now : null, d.id),
+        env.DB.prepare("INSERT INTO net_payments(customer_id,customer_name,months,amount,from_month,to_month,note,at,session) VALUES(?,?,?,?,?,?,?,?,?)").bind(d.customer_id, d.name, 1, paid ? d.amount : -d.amount, d.month, d.month, paid ? "Bill paid" : "Bill marked unpaid again", now, a.sh.slice(0, 12)),
+        audit(paid ? "due_paid" : "due_unpaid", String(d.customer_id)),
+      ]);
+      return json({ ok: true });
+    }
+    return json({ error: "method_not_allowed" }, 405);
   }
 
   const cm = /^\/api\/net\/customers\/(\d{1,9})(\/pay|\/extend)?$/.exec(p);
@@ -172,7 +244,7 @@ export async function handleNet(req: Request, env: Env, a: { sh: string }): Prom
       return json({ ok: true });
     }
     if (!cm[2] && m === "DELETE") {
-      await env.DB.batch([env.DB.prepare("DELETE FROM net_devices WHERE customer_id=?").bind(id), env.DB.prepare("DELETE FROM net_customers WHERE id=?").bind(id), audit("customer_delete", String(id))]);
+      await env.DB.batch([env.DB.prepare("DELETE FROM net_devices WHERE customer_id=?").bind(id), env.DB.prepare("DELETE FROM net_dues WHERE customer_id=?").bind(id), env.DB.prepare("DELETE FROM net_customers WHERE id=?").bind(id), audit("customer_delete", String(id))]);
       return json({ ok: true });
     }
     if (!cm[2] && m === "GET") {
@@ -226,7 +298,7 @@ async function routerAuth(req: Request, env: Env): Promise<boolean> {
 export async function handleNetRouter(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url), p = url.pathname, m = req.method, now = Date.now(), ipH = await ipHash(env, req);
   if (!(await hit(env, `rl:netr:${ipH}`, 40, 60e3))) return text("ERR rate_limited\n", 429);
-  await ensureSchema(env); await ensureExtend(env);
+  await ensureSchema(env); await ensureExtend(env); await ensureDues(env);
   if (!(await routerAuth(req, env))) return text("ERR bad_key\n", 403);
 
   // Called by /usr/bin/netctl-online once a minute: lease lines of the devices that are on the network right now.
@@ -257,7 +329,7 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
     const leases = fast ? [] : parseLeases(await req.text().catch(() => ""));
     const s = await settings(env), rows = await devRows(env), macs = blockedMacs(rows, now, s.due_day);
     const known = rows.map((r) => r.mac);
-    const bills = billLines(rows, now, s.due_day);
+    const bills = billLines(rows, now, s.due_day, await unpaidDues(env));
     if (!fast) await env.DB.batch([
       ...leases.map((l) => env.DB.prepare("INSERT INTO net_seen(mac,ip,host,last_seen) VALUES(?,?,?,?) ON CONFLICT(mac) DO UPDATE SET ip=excluded.ip, host=CASE WHEN excluded.host<>'' THEN excluded.host ELSE net_seen.host END, last_seen=excluded.last_seen").bind(l.mac, l.ip, l.host, now)),
       env.DB.prepare("UPDATE net_router SET last_sync=?, last_count=? WHERE id=1").bind(now, macs.length),
@@ -272,7 +344,7 @@ export async function handleNetRouter(req: Request, env: Env): Promise<Response>
   return text("ERR not_found\n", 404);
 }
 
-const PAGE_CSS = `body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;width:100%;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{display:block;margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}.big{display:block;margin-top:20px;padding:18px;border-radius:14px;background:#22c55e;color:#04140a;text-decoration:none;font-size:20px;font-weight:800}.total{font-size:56px;font-weight:900;margin:8px 0;color:#fbbf24}.lbl{font-size:15px;color:rgba(255,255,255,.7)}ul{list-style:none;padding:0;margin:16px 0 0;text-align:left}li{padding:8px 0;border-top:1px solid rgba(255,255,255,.1);font-size:14px;color:rgba(255,255,255,.8)}.until{font-size:26px}.back{display:inline-block;margin-top:16px;color:rgba(255,255,255,.6);font-size:14px}`;
+const PAGE_CSS = `body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0c;color:#fff;font-family:system-ui,sans-serif}.c{max-width:420px;width:100%;margin:24px;padding:28px;border:1px solid rgba(255,255,255,.16);border-radius:18px;background:rgba(255,255,255,.06);text-align:center}h1{font-size:22px;margin:12px 0}p{line-height:1.6;color:rgba(255,255,255,.75)}.pay{display:block;margin-top:16px;padding:12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;text-decoration:none;font-size:16px;font-weight:600;white-space:pre-line}.i{font-size:44px}.big{display:block;margin-top:20px;padding:18px;border-radius:14px;background:#22c55e;color:#04140a;text-decoration:none;font-size:20px;font-weight:800}.total{font-size:56px;font-weight:900;margin:8px 0;color:#fbbf24}.lbl{font-size:15px;color:rgba(255,255,255,.7)}ul{list-style:none;padding:0;margin:16px 0 0;text-align:left}li{padding:8px 0;border-top:1px solid rgba(255,255,255,.1);font-size:14px;color:rgba(255,255,255,.8)}.until{font-size:26px}.back{display:inline-block;margin-top:16px;color:rgba(255,255,255,.6);font-size:14px}summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}details[open] summary{background:#16a34a}.none{margin-top:14px}`;
 function noticePage(title: string, message: string, extra: string, contact: string, billButton = false): string {
   const tel = contact.replace(/[^0-9+]/g, "");
   const call = contact ? `<a class="pay" href="tel:${escHtml(tel)}">&#128222; ${escHtml(contact)}</a>` : "";
@@ -383,7 +455,7 @@ elif [ -z "$LINE" ]; then
   if [ -f /tmp/netctl.notice ]; then cat /tmp/netctl.notice; else echo '${NOTICE}'; fi
   echo '<p class="lbl">আপনার বিলের বিস্তারিত কিছুক্ষণ পর দেখা যাবে। পরে আবার চেষ্টা করুন অথবা যোগাযোগ করুন।</p>'
 else
-  IFS='|' read -r M NAME TOTAL BEHIND FEE MONTHS ST OFF <<EOF2
+  IFS='|' read -r M NAME TOTAL BEHIND FEE MONTHS ST OFF DUES DTOTAL DCOUNT <<EOF2
 $LINE
 EOF2
   echo "<div class='lbl'>$NAME</div>"
@@ -394,9 +466,20 @@ EOF2
     echo '<div class="i">&#128683;</div><h1>আপনার সংযোগ বন্ধ রাখা হয়েছে</h1><p>আপনার ইন্টারনেট সংযোগটি বন্ধ করা হয়েছে। বিস্তারিত জানতে যোগাযোগ করুন।</p>'
   elif [ "$BEHIND" = "০" ] || [ -z "$BEHIND" ]; then
     echo '<div class="i">&#9200;</div><h1>আপনার ইন্টারনেটের মেয়াদ শেষ</h1><p>ইন্টারনেট আবার চালু করতে বিল পরিশোধ করুন অথবা যোগাযোগ করুন।</p>'
+    # Big button: tap to open the bill (total + the months that are due, as added in the panel).
+    echo "<details><summary class='big'>আপনার বিল দেখতে ক্লিক করুন</summary>"
+    if [ -n "$DUES" ]; then
+      echo "<div class='lbl'>মোট বকেয়া বিল</div><div class='total'>৳$DTOTAL</div><div class='lbl'>$DCOUNT মাসের বিল বাকি</div><ul>"
+      echo "$DUES" | tr ';' '\n' | while read -r L; do [ -n "$L" ] && echo "<li>$L</li>"; done
+      echo '</ul>'
+    else
+      echo "<p class='none'>কোনো বকেয়া বিল নেই।</p>"
+    fi
+    echo '</details>'
   else
     echo "<div class='lbl'>মোট বকেয়া বিল</div><div class='total'>৳$TOTAL</div><div class='lbl'>$BEHIND মাসের বিল বাকি · মাসিক ৳$FEE</div><ul>"
     echo "$MONTHS" | tr ';' '\n' | while read -r L; do [ -n "$L" ] && echo "<li>$L</li>"; done
+    echo "$DUES" | tr ';' '\n' | while read -r L; do [ -n "$L" ] && echo "<li>$L</li>"; done
     echo '</ul>'
   fi
 fi
