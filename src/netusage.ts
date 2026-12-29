@@ -14,7 +14,7 @@ let ready = false;
 async function tables(env: Env) {
   if (ready) return;
   await env.DB.batch([
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS net_usage (day TEXT NOT NULL, mac TEXT NOT NULL, down INTEGER NOT NULL, up INTEGER NOT NULL, PRIMARY KEY (day, mac))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS net_usage_daily (day TEXT NOT NULL, mac TEXT NOT NULL, down INTEGER NOT NULL, up INTEGER NOT NULL, PRIMARY KEY (day, mac))"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS net_usage_last (ip TEXT PRIMARY KEY, epoch TEXT NOT NULL, down INTEGER NOT NULL, up INTEGER NOT NULL)"),
   ]);
   ready = true;
@@ -50,7 +50,7 @@ export async function ingestUsage(req: Request, env: Env): Promise<Response> {
   const last = new Map(((await env.DB.prepare("SELECT ip, epoch, down, up FROM net_usage_last").all()).results as (Count & { ip: string; epoch: string })[]).map((r) => [r.ip, r]));
   const day = dhakaDay(Date.now());
   // Monthly reset: everything before the 1st of this month is deleted.
-  const q = [env.DB.prepare("DELETE FROM net_usage WHERE day < ?").bind(day.slice(0, 8) + "01")];
+  const q = [env.DB.prepare("DELETE FROM net_usage_daily WHERE day < ?").bind(day.slice(0, 8) + "01")];
   for (const [addr, t] of totals) {
     const mac = macs.get(addr);
     if (!mac) continue; // no lease: keep it for a later report
@@ -59,7 +59,7 @@ export async function ingestUsage(req: Request, env: Env): Promise<Response> {
     const up = cont && t.up >= p.up ? t.up - p.up : t.up;
     if (cont && !down && !up) continue; // nothing new, no database write
     q.push(env.DB.prepare("INSERT INTO net_usage_last(ip,epoch,down,up) VALUES(?,?,?,?) ON CONFLICT(ip) DO UPDATE SET epoch=excluded.epoch, down=excluded.down, up=excluded.up").bind(addr, epoch, t.down, t.up));
-    if (down || up) q.push(env.DB.prepare("INSERT INTO net_usage(day,mac,down,up) VALUES(?,?,?,?) ON CONFLICT(day,mac) DO UPDATE SET down=down+excluded.down, up=up+excluded.up").bind(day, mac, down, up));
+    if (down || up) q.push(env.DB.prepare("INSERT INTO net_usage_daily(day,mac,down,up) VALUES(?,?,?,?) ON CONFLICT(day,mac) DO UPDATE SET down=down+excluded.down, up=up+excluded.up").bind(day, mac, down, up));
   }
   await env.DB.batch(q);
   return text("OK\n");
@@ -75,7 +75,7 @@ export async function readUsage(env: Env): Promise<Response> {
     env.DB.prepare("SELECT mac, customer_id FROM net_devices"),
     env.DB.prepare("SELECT mac, host FROM net_seen"),
     env.DB.prepare("SELECT mac FROM net_online WHERE at>?").bind(now - 180e3),
-    env.DB.prepare("SELECT day, mac, down, up FROM net_usage WHERE day >= ?").bind(month + "-01"),
+    env.DB.prepare("SELECT day, mac, down, up FROM net_usage_daily WHERE day >= ?").bind(month + "-01"),
   ]);
   type User = { name: string; online: boolean; days: Record<string, Count> };
   const users = new Map<string, User>(), owner = new Map<string, string>(), total: Record<string, Count> = {};
