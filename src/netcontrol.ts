@@ -388,9 +388,12 @@ $LINE
 EOF2
   echo "<div class='lbl'>$NAME</div>"
   [ -n "$OFF" ] && [ "$ST" = "expired" ] && echo "<div class='lbl'>ইন্টারনেট চালু ছিল $OFF পর্যন্ত</div>"
-  # Blocked by hand in the panel (or connection turned off): block page, no bill. Only an expired / unpaid month shows the bill.
-  if [ "$ST" = "blocked" ] || [ "$ST" = "disabled" ] || [ "$BEHIND" = "০" ]; then
+  # Blocked by hand in the panel (or connection turned off): block page, no bill.
+  # Expired with no unpaid month (exact end time reached, or a free account): expiry page. Expired with unpaid months: the bill.
+  if [ "$ST" = "blocked" ] || [ "$ST" = "disabled" ]; then
     echo '<div class="i">&#128683;</div><h1>আপনার সংযোগ বন্ধ রাখা হয়েছে</h1><p>আপনার ইন্টারনেট সংযোগটি বন্ধ করা হয়েছে। বিস্তারিত জানতে যোগাযোগ করুন।</p>'
+  elif [ "$BEHIND" = "০" ] || [ -z "$BEHIND" ]; then
+    echo '<div class="i">&#9200;</div><h1>আপনার ইন্টারনেটের মেয়াদ শেষ</h1><p>ইন্টারনেট আবার চালু করতে বিল পরিশোধ করুন অথবা যোগাযোগ করুন।</p>'
   else
     echo "<div class='lbl'>মোট বকেয়া বিল</div><div class='total'>৳$TOTAL</div><div class='lbl'>$BEHIND মাসের বিল বাকি · মাসিক ৳$FEE</div><ul>"
     echo "$MONTHS" | tr ';' '\n' | while read -r L; do [ -n "$L" ] && echo "<li>$L</li>"; done
