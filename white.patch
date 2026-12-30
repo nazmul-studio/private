@@ -1,0 +1,105 @@
+diff --git a/public/assets/auth.css b/public/assets/auth.css
+--- a/public/assets/auth.css
++++ b/public/assets/auth.css
+@@ -48,9 +48,25 @@
+ .chk input:checked::after{content:"";width:5px;height:9px;margin-top:-2px;border:solid #000;border-width:0 2px 2px 0;transform:rotate(45deg)}
+ .chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline:2px solid #fff;outline-offset:2px}
+ 
+-/* Twilight palette */
+-body{background:radial-gradient(120% 90% at 50% 0,#efe6ff 0,#d9cdf3 100%)}
+-.screen{background:linear-gradient(180deg,#b79ad6 0,#7a5c9e 28%,#33255a 60%,#1a1433 84%,#141127 100%)}
+-.btn{background:linear-gradient(135deg,#f4a6c0,#b8a4ff);border-color:transparent;color:#1d1535;font-weight:700}
+-.fld:focus-within{border-color:#f4a6c0}
+-.chk input:checked{background:#b8a4ff;border-color:#b8a4ff}
++/* White theme */
++body,.screen{color:#111827;background:#fff}
++.screen{box-shadow:0 0 0 1px #e5e7eb,0 24px 48px -24px rgba(17,24,39,.18)}
++@media (max-width:520px){.screen{box-shadow:none}}
++.screen::before,.bg3d{display:none}
++h1{text-shadow:none}
++.sub,.lbl,.row a,.sep,.foot,.chk,.fld svg{color:#4b5563}
++.foot a,.eye,.back,.btn2,.fld input{color:#111827}
++.ok{color:#047857}
++.err{color:#b91c1c;background:#fef2f2;border-color:#fecaca}
++.fld{background:#f9fafb;border-color:#d1d5db;box-shadow:none}
++.fld:focus-within{border-color:#111827}
++.fld input::placeholder{color:#9ca3af}
++.fld input:-webkit-autofill{-webkit-text-fill-color:#111827}
++.btn{background:#111827;border-color:#111827;color:#fff;box-shadow:none}
++.btn2,.back{background:#fff;border-color:#d1d5db;box-shadow:none}
++.btn2:hover{border-color:#111827}
++.sep::before,.sep::after{background:#e5e7eb}
++.chk input{background:#fff;border-color:#9ca3af}
++.chk input:checked{background:#111827;border-color:#111827}
++.chk input:checked::after{border-color:#fff}
++.chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline-color:#111827}
+diff --git a/public/assets/theme.css b/public/assets/theme.css
+--- a/public/assets/theme.css
++++ b/public/assets/theme.css
+@@ -114,21 +114,48 @@
+ /* Card Vault uses its own hex colours: soften them too */
+ #view-cards [class*="bg-[#3985FF]"]:not(button){background:rgba(255,255,255,.85)!important}
+ 
+-/* Twilight palette: plum night, rose and lavender accents */
+-:root{--g1:rgba(184,164,255,.13);--g2:rgba(244,166,192,.04);--ln:rgba(199,180,255,.22);--mu:rgba(232,224,255,.68)}
+-html{background:#141127!important}
+-body{background:radial-gradient(90% 55% at 100% 0,rgba(244,166,192,.30),transparent 70%),linear-gradient(180deg,#3b2c5e 0,#221a40 40%,#141127 80%) fixed!important}
+-.pv-icon,button.bg-cyan-400,button.bg-cyan-300,button[class*="bg-[#3985FF]"],button[class*="bg-gradient-to-r"],a[class*="bg-gradient-to-r"],.bg-blue-600\/80,.nav-btn.text-cyan-300,[class*="bg-[#795CFF]"]{background:linear-gradient(135deg,#f4a6c0,#b8a4ff)!important;border-color:transparent!important;color:#1d1535!important}
+-button.text-black,[class*="bg-gradient-to-r"] .text-black,.text-black,.pv-icon.pv-icon{color:#1d1535!important}
+-#sidebar .nav-btn.text-cyan-300{background:linear-gradient(135deg,#f4a6c0,#b8a4ff)!important;color:#1d1535!important}
+-.pv-logo,.nb{background:linear-gradient(135deg,#f4a6c0,#b8a4ff);color:#1d1535!important;border-color:transparent}
+-[id^="gauge-"][id$="-ring"],#storage-ring-circle{stroke:#f4a6c0!important}
+-#ringGradCyan stop{stop-color:#b8a4ff!important}
+-#storage-used-bar{background:linear-gradient(90deg,#f4a6c0,#b8a4ff)!important}
+-#traffic-bars div{background:linear-gradient(to top,rgba(184,164,255,.35),#f4a6c0)!important}
+-input[type=checkbox]:checked{background:#b8a4ff!important;border-color:#b8a4ff!important}
+-input:focus,select:focus,textarea:focus{border-color:#f4a6c0!important}
+-select option{background:#221a40}
+-.pv-sw[aria-checked="true"]{background:#b8a4ff!important}
+-.vx-tile:hover{border-color:#f4a6c0!important}
+-.vx-tile.vx-sel,.vx-sel{outline-color:#f4a6c0!important}
++/* White theme */
++:root{--g1:#fff;--g2:#fff;--ln:#e5e7eb;--mu:#4b5563;--ok:#047857;--bad:#b91c1c;color-scheme:light}
++html,body{background:#fff!important}
++body{color:#111827}
++::selection{background:#c7d2fe;color:#111827}
++*{scrollbar-color:#d1d5db transparent}
++.glass-card,[class*="bg-[#"]:not(button),.vx-encrow,.vx-qrow,.vx-lockbar,.vx-lg,.vx-bar,#view-cards [class*="bg-[#"]:not(button){background:#fff!important;border-color:var(--ln)!important;box-shadow:0 1px 3px rgba(17,24,39,.08)!important;color:#111827}
++[class*="bg-blue-950"],[class*="bg-cyan-950"],[class*="bg-slate-900"],[class*="bg-slate-800"],[class*="bg-amber-950"],[class*="bg-emerald-950"],[class*="bg-purple-950"],[class*="bg-blue-600/15"],[class*="bg-cyan-500/20"],[class*="bg-blue-500/20"],[class*="bg-amber-500/20"],.pv-chip{background:#f3f4f6!important;color:#111827!important}
++[class*="bg-rose-950"],[class*="bg-rose-900"]{background:#fef2f2!important}
++.text-white,.text-slate-100,.text-slate-200,.text-slate-300,.text-cyan-300,.text-cyan-400,.text-sky-400,.text-blue-300,.text-blue-400,.text-purple-300,.text-purple-400,[class*="text-[#3985FF]"],[class*="text-[#16B8D4]"],[class*="text-[#795CFF]"],[class*="text-[#F1F3F7]"],.vx-lg-t,.vx-lg a,.vx-lg,.vx-encrow,.vx-qrow,.vx-lockbar{color:#111827!important}
++.text-slate-400,.text-slate-500,.text-slate-600,.text-slate-700,[class*="text-[#A5AFBF]"],#lb-desc,.vx-desc{color:var(--mu)!important}
++.text-amber-300,.text-amber-400,[class*="text-[#F2AD45]"],.pv-tint-warn{color:#92400e!important}
++input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),select,textarea,.vx-input,.vx-qin{background:#f9fafb!important;border:1px solid #d1d5db!important;color:#111827!important;box-shadow:none!important}
++input::placeholder,textarea::placeholder{color:#9ca3af!important}
++input:focus,select:focus,textarea:focus{border-color:#111827!important}
++select option{background:#fff;color:#111827}
++input[type=checkbox]{background:#fff!important;border-color:#9ca3af!important}
++input[type=checkbox]:checked,input[type=checkbox]:indeterminate{background:#111827!important;border-color:#111827!important}
++input[type=checkbox]:checked::after{border-color:#fff}
++input[type=checkbox]:indeterminate::after{background:#fff}
++button:not(.pv-sw):not(.vx-chk):not(.vx-act):not(.vx-lbclose):not(.eye):not(.nav-btn):not(.pv-icon):not(.pv-chip){background:#fff!important;border:1px solid #d1d5db!important;color:#111827!important;box-shadow:none!important}
++.pv-icon.pv-icon,button.bg-cyan-400.bg-cyan-400:not(.pv-sw),button.bg-cyan-300.bg-cyan-300:not(.pv-sw),button[class*="bg-[#3985FF]"][class*="bg-[#3985FF]"]:not(.pv-sw),button[class*="bg-gradient-to-r"][class*="bg-gradient-to-r"]:not(.pv-sw),a[class*="bg-gradient-to-r"],.bg-blue-600\/80.bg-blue-600\/80,.pv-logo,.nb,#sidebar .nav-btn.text-cyan-300{background:#111827!important;border-color:#111827!important;color:#fff!important}
++.pv-icon *,button[class*="bg-gradient-to-r"] *,.pv-logo *{color:#fff!important}
++[class*="text-rose-"].pv-ib,button[class*="bg-rose-950"]{background:#fef2f2!important;border-color:#fecaca!important;color:var(--bad)!important}
++#sidebar .nav-btn:hover:not(.text-cyan-300){background:#f3f4f6!important;color:#111827!important}
++div[class*="bg-gradient-to-r"],.bg-cyan-400:not(button),.bg-slate-700,#storage-used-bar{background:#111827!important}
++.pv-sw{background:#d1d5db!important}
++.pv-sw[aria-checked="true"]{background:#111827!important}
++.pv-sw[aria-checked="true"]::after{background:#fff!important}
++[id^="gauge-"][id$="-ring"],#storage-ring-circle{stroke:#111827!important}
++#ringGradCyan stop{stop-color:#111827!important}
++circle[stroke="#0b132b"],circle[stroke="#0a1228"]{stroke:#e5e7eb!important}
++#traffic-bars div{background:#374151!important}
++.vx-tile:hover{border-color:#111827!important}
++.vx-tile.vx-sel,.vx-sel{outline-color:#111827!important}
++#toast{background:#111827!important;color:#fff!important}
++/* full screen photo/video overlays stay dark */
++[class*="bg-black/9"] .text-white,[class*="bg-black/8"] .text-white{color:#fff!important}
++/* Network Control */
++.nc-card,.nc-sheet{background:#fff!important}
++.nc-tab,.nc-btn:not(.ok){color:#111827;background:#fff}
++.nc-tab.on,.nc-btn.pri{background:#111827!important;color:#fff!important;border-color:#111827!important}
++.nc-btn.bad{color:var(--bad)!important}
++.nc-in,.nc-code{background:#f9fafb!important;color:#111827!important}
++.nc-pill.expired{color:#92400e}
