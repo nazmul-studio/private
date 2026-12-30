@@ -18,6 +18,7 @@ export const failed = (e: unknown) => { toast.error(`Could not save or load (${(
 const MAP: Record<string, [string, string]> = {
   "contact.title": ["contact", "title"], "contact.name": ["contact", "name"], "contact.email": ["contact", "email"], "contact.company": ["contact", "company"], "contact.budget": ["contact", "budget"], "contact.message": ["contact", "message"], "contact.button": ["contact", "button"], "contact.sent": ["contact", "sent"], "contact.thanks": ["contact", "thanks"],
   "nav.work": ["nav", "work"], "nav.about": ["nav", "about"], "nav.contact": ["nav", "contact"], "footer.next": ["footer", "next"], "footer.cta": ["footer", "cta"],
+  "footer.email": ["footer", "email"], "footer.facebook": ["footer", "facebook"], "footer.whatsapp": ["footer", "whatsapp"], "footer.github": ["footer", "github"],
   "type.base": ["size", "base"], "type.name": ["size", "name"], "type.heading": ["size", "heading"],
   "home.hero.name": ["site", "name"], "home.hero.profession": ["site", "role"], "home.hero.subtitle": ["site", "company"],
   "home.hero.location": ["site", "city"], "home.hero.description": ["site", "intro"],

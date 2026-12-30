@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { MenuLinks } from "@/components/site/MenuLinks";
+import { SocialLinks } from "@/components/site/SocialLinks";
 import { Typed } from "@/components/site/Typed";
 import { SITE } from "@/lib/site";
 
@@ -16,6 +17,7 @@ export function SiteFooter() {
       >
         <Typed text="Let’s talk" delay={200} />
       </Link>
+      <SocialLinks />
       <div className="mt-24 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5 text-[11px] text-muted-foreground">
         <p>
           {SITE.name} · {SITE.city}

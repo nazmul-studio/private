@@ -18,7 +18,7 @@ const size = (k: string, l: string) => ({ t: "range" as const, k, l, d: 100, min
 const OWN = {
   contact: text("Contact page", [["contact.title", "Heading", "Let’s make something"], ["contact.name", "Name label", "Your name"], ["contact.email", "Email label", "Email"], ["contact.company", "Company label", "Company (optional)"], ["contact.budget", "Budget label", "Budget"], ["contact.message", "Message label", "About the project"], ["contact.button", "Button", "Send message"], ["contact.sent", "Success title", "Message sent"], ["contact.thanks", "Success text", "Thank you. Your message has been received."]]),
   navigation: text("Menu names", [["nav.work", "Work", "Work"], ["nav.about", "About", "About"], ["nav.contact", "Contact", "Contact"]]),
-  footer: text("Footer", [["footer.next", "Small title", "Next"], ["footer.cta", "Big link", "Let’s talk"]]),
+  footer: text("Footer", [["footer.next", "Small title", "Next"], ["footer.cta", "Big link", "Let’s talk"], ["footer.email", "Email address", ""], ["footer.facebook", "Facebook link", ""], ["footer.whatsapp", "WhatsApp number", ""], ["footer.github", "GitHub link", ""]]),
   typography: [{ label: "Sizes", groups: [{ title: "Text size", fields: [size("type.base", "Whole site"), size("type.name", "Name on home page"), size("type.heading", "Headings")] }] }],
 };
 for (const [id, tabs] of Object.entries(OWN)) {
