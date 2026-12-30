@@ -362,3 +362,5 @@ class NetworkControl {
 
 let instance = null;
 export function initNetworkControl(host) { if (!instance || instance.host !== host) instance = new NetworkControl(host); instance.init(); return instance; }
+import { render, custCard } from './ui.js';
+Object.assign(NetworkControl.prototype, { render, custCard });

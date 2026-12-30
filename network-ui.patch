@@ -1,8 +1,0 @@
-diff --git a/public/assets/net/network.js b/public/assets/net/network.js
---- a/public/assets/net/network.js
-+++ b/public/assets/net/network.js
-@@ -363,2 +363,4 @@ class NetworkControl {
- let instance = null;
- export function initNetworkControl(host) { if (!instance || instance.host !== host) instance = new NetworkControl(host); instance.init(); return instance; }
-+import { render, custCard } from './ui.js';
-+Object.assign(NetworkControl.prototype, { render, custCard });
