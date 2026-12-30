@@ -70,3 +70,19 @@ h1{text-shadow:none}
 .chk input:checked{background:#111827;border-color:#111827}
 .chk input:checked::after{border-color:#fff}
 .chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline-color:#111827}
+/* Blue page #438EF2, white buttons */
+body,.screen{background:#438EF2;color:#fff}
+.screen{box-shadow:0 24px 48px -24px rgba(17,60,130,.45)}
+@media (max-width:520px){.screen{box-shadow:none}}
+h1,.sub,.lbl,.row a,.sep,.foot,.foot a,.chk,.back:not(button),.ok{color:#fff}
+.sep::before,.sep::after{background:rgba(255,255,255,.4)}
+.fld{background:#fff;border-color:#fff}
+.fld svg,.eye{color:#438EF2}
+.fld:focus-within{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.45)}
+.btn,.btn2,.back{background:#fff;border-color:#fff;color:#1d5fbf;box-shadow:0 12px 24px -12px rgba(10,45,100,.6)}
+.btn2:hover{border-color:#fff}
+.err{color:#b91c1c;background:#fff;border-color:#fff}
+.chk input{background:#fff;border-color:#fff}
+.chk input:checked{background:#fff;border-color:#fff}
+.chk input:checked::after{border-color:#438EF2}
+.chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline-color:#fff}
