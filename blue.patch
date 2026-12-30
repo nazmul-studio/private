@@ -1,0 +1,50 @@
+diff --git a/public/assets/auth.css b/public/assets/auth.css
+--- a/public/assets/auth.css
++++ b/public/assets/auth.css
+@@ -70,3 +70,19 @@ h1{text-shadow:none}
+ .chk input:checked{background:#111827;border-color:#111827}
+ .chk input:checked::after{border-color:#fff}
+ .chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline-color:#111827}
++/* Blue page #438EF2, white controls */
++body,.screen{background:#438EF2;color:#fff}
++.screen{box-shadow:0 24px 48px -24px rgba(17,24,39,.35)}
++@media (max-width:520px){.screen{box-shadow:none}}
++h1,.sub,.lbl,.row a,.sep,.foot,.foot a,.chk,.back,.ok{color:#fff}
++.fld{background:#fff;border-color:#fff}
++.fld svg,.eye{color:#438EF2}
++.fld:focus-within{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.45)}
++.btn,.btn2,.btn2:hover{background:#fff;border-color:#fff;color:#438EF2;font-weight:700}
++.btn{box-shadow:0 12px 24px -12px rgba(0,0,0,.35)}
++.back{background:transparent;border-color:rgba(255,255,255,.7)}
++.sep::before,.sep::after{background:rgba(255,255,255,.5)}
++.chk input{background:#fff;border-color:#fff}
++.chk input:checked{background:#fff;border-color:#fff}
++.chk input:checked::after{border-color:#438EF2}
++.chk input:focus-visible,.btn:focus-visible,.btn2:focus-visible,.eye:focus-visible,.back:focus-visible{outline-color:#fff}
+diff --git a/public/assets/theme.css b/public/assets/theme.css
+--- a/public/assets/theme.css
++++ b/public/assets/theme.css
+@@ -159,3 +159,23 @@ circle[stroke="#0b132b"],circle[stroke="#0a1228"]{stroke:#e5e7eb!important}
+ .nc-btn.bad{color:var(--bad)!important}
+ .nc-in,.nc-code{background:#f9fafb!important;color:#111827!important}
+ .nc-pill.expired{color:#92400e}
++/* Blue accent #438EF2 */
++:root{--ln:#dbe8fc;--bl:#438EF2}
++html,body{background:#f4f8fe!important}
++::selection{background:#cfe2fc}
++.glass-card,#view-cards [class*="bg-[#"]:not(button){border-radius:20px!important;box-shadow:0 10px 28px -16px rgba(67,142,242,.45)!important}
++input:focus,select:focus,textarea:focus{border-color:var(--bl)!important;box-shadow:0 0 0 3px rgba(67,142,242,.2)!important}
++input[type=checkbox]:checked,input[type=checkbox]:indeterminate{background:var(--bl)!important;border-color:var(--bl)!important}
++button:not(.pv-sw):not(.vx-chk):not(.vx-act):not(.vx-lbclose):not(.eye):not(.nav-btn):not(.pv-icon):not(.pv-chip){border-color:#cfe2fc!important}
++.pv-icon.pv-icon,button.bg-cyan-400.bg-cyan-400:not(.pv-sw),button.bg-cyan-300.bg-cyan-300:not(.pv-sw),button[class*="bg-[#3985FF]"][class*="bg-[#3985FF]"]:not(.pv-sw),button[class*="bg-gradient-to-r"][class*="bg-gradient-to-r"]:not(.pv-sw),a[class*="bg-gradient-to-r"],.bg-blue-600\/80.bg-blue-600\/80,.pv-logo,.nb,#sidebar .nav-btn.text-cyan-300,.nc-tab.on,.nc-btn.pri{background:var(--bl)!important;border-color:var(--bl)!important;color:#fff!important}
++#sidebar .nav-btn:hover:not(.text-cyan-300){background:#eaf3fe!important}
++div[class*="bg-gradient-to-r"],.bg-cyan-400:not(button),#storage-used-bar,#traffic-bars div,.pv-sw[aria-checked="true"],#toast{background:var(--bl)!important}
++[id^="gauge-"][id$="-ring"],#storage-ring-circle{stroke:var(--bl)!important}
++#ringGradCyan stop{stop-color:var(--bl)!important}
++circle[stroke="#0b132b"],circle[stroke="#0a1228"]{stroke:#e3eefd!important}
++.glass-card svg:not([class*="text-rose"]){color:var(--bl)}
++.vx-tile:hover{border-color:var(--bl)!important}
++.vx-tile.vx-sel,.vx-sel{outline-color:var(--bl)!important}
++.bg-slate-700.bg-slate-700{background:#9cc5f8!important}
++.glass-card h3,.glass-card h3.text-white{color:var(--bl)!important}
++.glass-card svg.text-slate-400{color:var(--bl)!important}
