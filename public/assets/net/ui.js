@@ -41,3 +41,15 @@ export function custCard(x) {
       <div class="nc-acts">${x.fee > 0 ? btn('pay', 'Mark paid', 'pri') : ''}${btn('expiry', 'Set time', x.fee > 0 ? '' : 'pri')}${btn('bills', 'Bills')}${x.fee > 0 && !exact ? btn('extend', 'Extend') : ''}${btn('edit', 'Edit')}${btn('block', x.manual_block ? 'Unblock' : 'Block', x.manual_block ? '' : 'bad')}</div>
     </div></details>`;
 }
+import { mountOnline } from './online.js';
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const ICONS = [
+  'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a7 7 0 0 1 4 7',
+  'M3 12h4l3-8 4 16 3-8h4',
+  'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2',
+  'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM2 10h20M6 15h4',
+  'M4 14h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM6 17.5h.01M10 17.5h.01M15 14v-4M11.5 7a5 5 0 0 1 7 0M9 4.5a9 9 0 0 1 12 0',
+  'M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0M16 4v4M8 10v4M18 16v4'];
+TABS.forEach((t, i) => { t[1] = svg(ICONS[i]); });
+const draw = render;
+render = function () { draw.call(this); if (this.tab === 'online') mountOnline(this.host.querySelector('#nc-body')); };

@@ -36,3 +36,8 @@
 .nc-btn:not(#_){padding:10px 6px;border-radius:12px;border:1px solid #cfe2fc!important;background:#fff!important;color:#1f2937!important}
 .nc-btn.pri:not(#_),.nc-btn.ok:not(#_){background:#438EF2!important;border-color:#438EF2!important;color:#fff!important}
 .nc-btn.bad:not(#_){color:#b91c1c!important}
+.nc-tabs:not(#_) [data-online]{display:none}
+.nc-tabs:not(#_){padding:5px;border-radius:18px}
+.nc-tabs:not(#_) .nc-tab{padding:6px 0 4px;gap:3px;border-radius:13px;font-weight:600}
+.nc-tabs:not(#_) .nc-tab i{display:flex}
+.nc-tabs:not(#_) .nc-tab svg{width:21px;height:21px}
